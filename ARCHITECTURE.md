@@ -41,7 +41,7 @@ src/stealzalut/
 ├── core/                       # PURE LOGIC (no Qt dependency)
 │   ├── colorspace.py           # sRGB <-> linear RGB <-> Oklab <-> Oklch, gamut_compress
 │   ├── rgb_spaces.py           # RGBSpace (Bradford D50->D65), CUBE_SPACES (sRGB, P3, Adobe RGB, Rec.709)
-│   ├── color_transfer.py       # Abstract TransferModel, fit_transfer, SUPPORTED_METHODS (11)
+│   ├── color_transfer.py       # Abstract TransferModel, fit_transfer, SUPPORTED_METHODS (3), oklab
 │   ├── look.py                 # Default "look" engine (monotone tone curve + per-band chroma transport)
 │   ├── palette.py              # Deterministic Oklab k-means (256 px), ColourStats, analysis_id
 │   ├── matching.py             # Entropic optimal matching (Sinkhorn) between ZonePalettes
@@ -251,13 +251,15 @@ Measured on 25 neutral photographs, 33³ LUT in Display P3. Each cell gives the 
 | **Other content** (`Q ≠ P`), locality 0 % | 4.1 – 6.3 | 4.1 – 6.3 | 4.2 – 5.8 | Two unrelated photographs differ about 3 times more from each other (0.156 Oklab) than the grade moves colours (0.056). Any alignment of distributions therefore copies the subject. |
 | **Other content** (`Q ≠ P`), locality 100 % | **1.45 – 1.60** | — | — | The soft limit (`with_locality`) divides the over-transfer of the subject by 3 to 4, with no computing cost and no fold. |
 
+**Classic methods, removed.** The seven methods of the `color-matcher` library were measured once more before being removed, on the 25 pictures of `benchmark_photos_source` (control lot, 12 pictures, 2 850 cases; the tuning lot was not kept). Same content, mean / worst residual: `look` 0.06 / 0.44, `zones` 0.08 / 0.50, `oklab` 0.18 / 0.93, `hm` 0.20 / 1.15, `hm-mkl-hm` and `hm-mvgd-hm` 0.28 / 3.37, `mkl`, `mvgd` and `default` 0.37 / 3.40 (the last three gave identical numbers). `reinhard` overflowed to NaN on these pictures. Other content, every method stayed between 5.8 and 6.4. `oklab` stays in the code (`FIT_METHODS`): it is the global part of `zones` and `ambiance` and the baseline of the bench, but it is not offered in the window.
+
 > **Calibration rule.** Never retune the internal constants of `core/look.py` to lower the "other content" score at zero locality: it is a fundamental limit of statistical identifiability, not a defect of the constants. Any algorithmic change in `core/` must keep the "same content" residual and satisfy the oracles of `tests/test_look.py`.
 
 ---
 
 ## 7. Technical Pitfalls & Code Invariants
 
-1. **Method counters in the tests.** `tests/test_color_transfer.py` and `tests/test_gui.py` check `len(SUPPORTED_METHODS) == 11` and `window._algo_combo.count() == 11`.
+1. **Method lists.** `SUPPORTED_METHODS` is `("look", "zones", "ambiance")`, the method combo shows exactly these three in this order, and `METHOD_LABELS` has the same keys (`tests/test_color_transfer.py`, `tests/test_gui.py`). `FIT_METHODS` adds `oklab`, accepted by `fit_transfer` and the bench only. A method name that is not in `FIT_METHODS` raises `ValueError`.
 2. **Positional constructor of `EditState` (`gui/history.py`).** `EditState` is built positionally in several places. Any new field must be **added at the end, with a default value**.
 3. **Qt warning `QFont::setPointSize <= 0`.** `theme.qss` sets font sizes in `px`. Never use `QPushButton.setMenu()` or `QFont.setPointSizeF()` without checking `pointSizeF() > 0`; open each `QMenu` by hand with `menu.popup(...)`, as done for `importRecipeButton`, `focusButton` and `lookRecipeButton`.
 4. **The local `.env` file takes precedence.** `load_settings()` loads `.env`, which overrides the default in the code (`COLOR_TRANSFER_METHOD`). Interface tests that depend on a given algorithm must select it explicitly.

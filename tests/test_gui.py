@@ -237,15 +237,10 @@ class TestMainWindow:
         assert sizes == [17, 33, 64]
         assert window._size_combo.currentData() == 33
 
-        # Algorithm combo box populated with all 11 methods and default selected
-        assert window._algo_combo.count() == 11
+        # Method combo box: « Rendu », « Zones », « Ambiance », Rendu selected
+        assert window._algo_combo.count() == 3
         algos = [window._algo_combo.itemData(i) for i in range(window._algo_combo.count())]
-        assert "oklab" in algos
-        assert "zones" in algos
-        assert "ambiance" in algos
-        assert "mkl" in algos
-        assert "reinhard" in algos
-        assert "hm" in algos
+        assert algos == ["look", "zones", "ambiance"]
         assert window._algo_combo.currentData() == "look"
 
     def test_export_button_enables_when_both_images_loaded(
@@ -304,9 +299,9 @@ class TestMainWindow:
             window._reference_zone.load_from_path(sample_image_path)
 
             with patch.object(window, "_run_transfer_preview") as mock_preview:
-                reinhard_idx = window._algo_combo.findData("reinhard")
-                assert reinhard_idx >= 0
-                window._algo_combo.setCurrentIndex(reinhard_idx)
+                zones_idx = window._algo_combo.findData("zones")
+                assert zones_idx >= 0
+                window._algo_combo.setCurrentIndex(zones_idx)
                 mock_preview.assert_called_once()
         finally:
             window.stop_workers()
@@ -433,7 +428,7 @@ class TestModelCache:
         try:
             with patch.object(window, "_run_transfer_preview"):
                 # A fast global method: the cache is what is tested here
-                window._algo_combo.setCurrentIndex(window._algo_combo.findData("mkl"))
+                window._algo_combo.setCurrentIndex(window._algo_combo.findData("ambiance"))
                 window._source_zone.load_from_path(sample_image_path)
                 window._reference_zone.load_from_path(sample_image_path)
 
@@ -483,7 +478,7 @@ class TestSeparationSlider:
     ) -> None:
         window = MainWindow(settings=default_settings)
         try:
-            window._algo_combo.setCurrentIndex(window._algo_combo.findData("mkl"))
+            window._algo_combo.setCurrentIndex(window._algo_combo.findData("ambiance"))
             assert window._separation_slider.isHidden()
             window._algo_combo.setCurrentIndex(window._algo_combo.findData("look"))
             assert not window._separation_slider.isHidden()
@@ -529,7 +524,7 @@ class TestSeparationSlider:
     ) -> None:
         window = MainWindow(settings=default_settings)
         try:
-            window._algo_combo.setCurrentIndex(window._algo_combo.findData("mkl"))
+            window._algo_combo.setCurrentIndex(window._algo_combo.findData("ambiance"))
             assert window._locality_slider.isHidden() and window._locality_label.isHidden()
             window._algo_combo.setCurrentIndex(window._algo_combo.findData("look"))
             assert not window._locality_slider.isHidden()
@@ -682,7 +677,7 @@ class TestLookFocus:
     ) -> None:
         window = MainWindow(settings=default_settings)
         try:
-            window._algo_combo.setCurrentIndex(window._algo_combo.findData("mkl"))
+            window._algo_combo.setCurrentIndex(window._algo_combo.findData("ambiance"))
             assert window._focus_btn.isHidden()
             window._algo_combo.setCurrentIndex(window._algo_combo.findData("look"))
             assert not window._focus_btn.isHidden()

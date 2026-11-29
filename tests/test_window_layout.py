@@ -98,7 +98,7 @@ def _picture(height: int = 60, width: int = 90) -> np.ndarray:
 
 
 class TestToolbars:
-    @pytest.mark.parametrize("method", ["look", "zones", "mkl"])
+    @pytest.mark.parametrize("method", ["look", "zones", "ambiance"])
     @pytest.mark.parametrize("width", [900, 1000, 1150, 1280, 1600])
     def test_no_control_overlaps_at_any_width(
         self, qapp: QApplication, window: MainWindow, method: str, width: int

@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from stealzalut.core.color_transfer import SUPPORTED_METHODS, fit_transfer
+from stealzalut.core.color_transfer import FIT_METHODS, fit_transfer
 from stealzalut.core.colorspace import gamut_compress, oklab_to_srgb, srgb_to_oklab
 from stealzalut.core.finishing import Finishing
 from stealzalut.core.grading import GradingParams, build_grid
@@ -136,7 +136,7 @@ def test_gamut_compress_default_is_unchanged() -> None:
 # ── Models outside sRGB ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("method", SUPPORTED_METHODS)
+@pytest.mark.parametrize("method", FIT_METHODS)
 def test_apply_lab_agrees_with_apply_inside_srgb(method: str) -> None:
     """Inside sRGB, the Oklab entry point is the same grade as ``apply``."""
     model = fit_transfer(_neutral_street(), _green_dusk(), method=method)

@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from stealzalut.core.ambiance import AmbianceTransferModel
-from stealzalut.core.color_transfer import SUPPORTED_METHODS, OklabTransferModel, fit_transfer
+from stealzalut.core.color_transfer import FIT_METHODS, OklabTransferModel, fit_transfer
 from stealzalut.core.colorspace import gamut_compress, oklab_to_linear, oklab_to_srgb, srgb_to_oklab
 from stealzalut.core.grading import GradingParams, build_grid
 from stealzalut.core.look_pack import look_gaps
@@ -127,7 +127,7 @@ def replace_protection(model: AmbianceTransferModel) -> AmbianceTransferModel:
 # ── build_grid: one sequence for every space ─────────────────────────────────
 
 
-@pytest.mark.parametrize("method", SUPPORTED_METHODS)
+@pytest.mark.parametrize("method", FIT_METHODS)
 @pytest.mark.parametrize("space", [SRGB, DISPLAY_P3, ADOBE_RGB])
 def test_plain_grid_is_apply_lab_encoded_once(method: str, space: object) -> None:
     model = fit_transfer(SOURCE, REFERENCE, method=method)

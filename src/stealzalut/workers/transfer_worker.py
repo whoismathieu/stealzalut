@@ -67,7 +67,7 @@ class TransferWorker(QThread):
         self,
         source: NDArray[np.uint8],
         reference: NDArray[np.uint8],
-        method: str = "mkl",
+        method: str = "look",
         lut_size: int = 33,
         render_max_size: int = PREVIEW_RENDER_MAX_SIZE,
         params: GradingParams | None = None,

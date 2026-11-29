@@ -51,7 +51,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from stealzalut.core import look as look_module
-from stealzalut.core.color_transfer import SUPPORTED_METHODS, fit_transfer
+from stealzalut.core.color_transfer import FIT_METHODS, fit_transfer
 from stealzalut.core.colorspace import gamut_compress, oklab_to_srgb
 from stealzalut.core.finishing import eval_curve
 from stealzalut.core.grading import build_grid
@@ -448,7 +448,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
-    unknown = [m for m in methods if m not in SUPPORTED_METHODS]
+    unknown = [m for m in methods if m not in FIT_METHODS]
     if unknown:
         parser.error(f"unknown method(s): {', '.join(unknown)}")
     overrides: dict[str, Any] = {}

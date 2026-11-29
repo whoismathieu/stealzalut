@@ -38,7 +38,7 @@ src/stealzalut/
 ├── gui/       PySide6 widgets, undo history, themes, preferences.
 ├── utils/     image reading (WideImage, RAW/DNG development, Adobe .dcp profiles), paths.
 └── devtools/  smoke_gui (drives the real window), ground_truth (bench).
-tests/         one file per module, 798 tests, about 70 s.
+tests/         one file per module, 738 tests, about 70 s.
 ```
 
 Pipeline: file → `utils/image_io.load_image_rgb` → `WideImage` (sRGB array + unclipped Oklab analysis copy + native wide-gamut pixels) → engine in unclipped **Oklab** → `core/grading.build_grid` (the single baking path) → `.cube` in sRGB, Display P3, Adobe RGB or Rec.709.
@@ -62,7 +62,7 @@ Open only the listed section or file.
 
 ## 5. Invariants that break things when forgotten
 
-- `len(SUPPORTED_METHODS) == 11` and the method combo has 11 entries (tests check both).
+- `SUPPORTED_METHODS == ("look", "zones", "ambiance")` and the method combo has these 3 entries (tests check both). `oklab` is only in `FIT_METHODS` (internal, bench). No `color-matcher`: do not bring it back.
 - `EditState` (`gui/history.py`) is built positionally: a new field goes **last, with a default**.
 - Never `QPushButton.setMenu()`: open each `QMenu` by hand (`menu.exec(...)`), otherwise Qt prints `QFont::setPointSize` warnings. Font sizes are in `px` in the stylesheet.
 - Colours of the interface live in `gui/styles/themes/*.json`, never in `theme.qss` (a template with `@tokens`) nor in the code. A token added to the template is added to `graphite.json` in the same change.
@@ -72,15 +72,25 @@ Open only the listed section or file.
 - `WideImage` loses `analysis_lab` on slicing or resizing: pass the object itself to the engine.
 - A `MainWindow` built without `preferences` keeps choices in memory: tests never touch the user's settings.
 
-## 6. State of the project (2026-11-17, commit `ae34faa`)
+## 6. State of the project (2026-11-29)
 
-Done and pushed, most recent first:
+Done, most recent first (item 1 is not pushed yet):
 
-1. Images dragged from a browser or pasted (Ctrl+V, right-click menu).
-2. DNG developed with Adobe's own « Adobe Standard » `.dcp` profile found on the machine; white level no longer rescaled. Measured on two iPhone 15 Pro Max ProRAW files against Lightroom Classic: RMS ΔE Oklab 0.016, saturation within 4 % on the file that has a plain export. The user confirmed the `.cube` result in Lightroom.
-3. The banner of a RAW source lists the values to enter in Camera Raw's « Créer un profil » window.
-4. Themes as JSON palettes (Graphite default, Noir, Darkroom), « Apparence » menu, six Lightroom greys behind the images, French labels.
-5. Toolbars that wrap, zoom and pan on images, foldable sections.
+1. The seven `color-matcher` methods and the `oklab` entry are gone from the method menu, which now offers Rendu, Zones and Ambiance; `color-matcher` is no longer a dependency. Measured first on `benchmark_photos_source` (see `ARCHITECTURE.md` §6).
+2. Images dragged from a browser or pasted (Ctrl+V, right-click menu).
+3. DNG developed with Adobe's own « Adobe Standard » `.dcp` profile found on the machine; white level no longer rescaled. Measured on two iPhone 15 Pro Max ProRAW files against Lightroom Classic: RMS ΔE Oklab 0.016, saturation within 4 % on the file that has a plain export. The user confirmed the `.cube` result in Lightroom.
+4. The banner of a RAW source lists the values to enter in Camera Raw's « Créer un profil » window.
+5. Themes as JSON palettes (Graphite default, Noir, Darkroom), « Apparence » menu, six Lightroom greys behind the images, French labels.
+6. Toolbars that wrap, zoom and pan on images, foldable sections.
+
+Agreed next, in this order (the user always works with a reference photo):
+
+1. Zones as a layer over the « Rendu » LUT: each zone doses the displacement of that LUT in its own colours, from 0 to 150 %, and may be sent to another reference zone; all at 100 % gives the Rendu LUT exactly. Lightness must stay on the Rendu tone curve (or go through the fold check), or zones dosed differently fold the grid.
+2. A manual « Auto » button that tries Rendu, Zones and Ambiance, scores clipping, banding of the grid and shift of the median lightness, and proposes the adjustments.
+3. Zone matching by meaning, without a network first: position in the frame, texture, skin, light sources added to the Sinkhorn cost; measured before and after. A segmentation model in ONNX only if this plateaus, and only after the user agrees to add `onnxruntime`.
+4. Later: film looks (CineStill 800T and others).
+
+Test pictures given by the user, each folder with a `manifest.json` (category, ICC profile, title naming the film stock): `C:\Users\mathi\Pictures\test_images\benchmark_photos_source` (25 already-graded JPEGs: night city, street at dusk, landscape) and `C:\Users\mathi\Pictures\test_images\benchmark_photos_analog` (30 film scans: night, CineStill 800T, saturated landscape). In the analog folder, n° 06 is an oil painting (leave it out), n° 04 and 20 are CineStill 400D, n° 17 is Kodak Vision3 500T with its anti-halation layer (the same emulsion as CineStill 800T, without the red halo).
 
 Known limits, not started:
 

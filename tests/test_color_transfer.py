@@ -1,4 +1,4 @@
-"""Tests for stealzalut.core.color_transfer — MKL optimal transport."""
+"""Tests for stealzalut.core.color_transfer — fitted transfers and the engine."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ import pytest
 from numpy.testing import assert_array_almost_equal
 
 from stealzalut.core.color_transfer import (
+    FIT_METHODS,
     METHOD_LABELS,
     SUPPORTED_METHODS,
-    AffineTransform,
     ColorTransferEngine,
     OklabTransferModel,
     _compute_mkl_matrix,
@@ -131,66 +131,33 @@ class TestColorTransferEngine:
         result = engine.transfer_image(source_image, reference_image)
         assert not np.array_equal(result, source_image)
 
-    def test_compute_affine_shapes(
-        self,
-        engine: ColorTransferEngine,
-        source_image: np.ndarray,
-        reference_image: np.ndarray,
-    ) -> None:
-        """The affine transform must have the expected shapes."""
-        transform = engine.compute_affine_transform(source_image, reference_image)
-        assert transform.matrix.shape == (3, 3)
-        assert transform.src_mean.shape == (3,)
-        assert transform.ref_mean.shape == (3,)
-
-    def test_apply_affine_identity(self, engine: ColorTransferEngine) -> None:
-        """An identity transform should not change the input."""
-        identity_transform = AffineTransform(
-            matrix=np.eye(3),
-            src_mean=np.array([0.5, 0.5, 0.5]),
-            ref_mean=np.array([0.5, 0.5, 0.5]),
-        )
-        pixels = np.array([[0.2, 0.4, 0.6], [0.8, 0.1, 0.3]])
-        result = engine.apply_affine(pixels, identity_transform)
-        assert_array_almost_equal(result, pixels)
-
-    def test_apply_affine_clamped(self, engine: ColorTransferEngine) -> None:
-        """Output must be clamped to [0, 1]."""
-        transform = AffineTransform(
-            matrix=np.eye(3) * 5.0,  # aggressive scaling
-            src_mean=np.array([0.5, 0.5, 0.5]),
-            ref_mean=np.array([0.5, 0.5, 0.5]),
-        )
-        pixels = np.array([[1.0, 1.0, 1.0]])
-        result = engine.apply_affine(pixels, transform)
-        assert result.max() <= 1.0
-        assert result.min() >= 0.0
-
-    def test_affine_mean_shifts_correctly(
-        self,
-        engine: ColorTransferEngine,
-        source_image: np.ndarray,
-        reference_image: np.ndarray,
-    ) -> None:
-        """Source mean → reference mean when transformed."""
-        transform = engine.compute_affine_transform(source_image, reference_image)
-        # The source mean should map exactly to the reference mean
-        src_as_row = transform.src_mean.reshape(1, 3)
-        result = engine.apply_affine(src_as_row, transform)
-        assert_array_almost_equal(result.ravel(), transform.ref_mean, decimal=10)
-
     def test_invalid_method_raises(self) -> None:
         """Initializing engine with unknown method raises ValueError."""
         with pytest.raises(ValueError, match="Unsupported color transfer method"):
             ColorTransferEngine(method="nonexistent_algorithm")
 
     def test_supported_methods_constants(self) -> None:
-        """SUPPORTED_METHODS and METHOD_LABELS have matching keys."""
-        assert len(SUPPORTED_METHODS) == 11
-        for m in SUPPORTED_METHODS:
-            assert m in METHOD_LABELS
+        """The window offers « Rendu », « Zones » and « Ambiance », in this order."""
+        assert SUPPORTED_METHODS == ("look", "zones", "ambiance")
+        assert tuple(METHOD_LABELS) == SUPPORTED_METHODS
+        assert (*SUPPORTED_METHODS, "oklab") == FIT_METHODS
 
-    @pytest.mark.parametrize("method", SUPPORTED_METHODS)
+    def test_default_method_is_look(self) -> None:
+        assert ColorTransferEngine().method == "look"
+
+    @pytest.mark.parametrize(
+        "method", ["mkl", "reinhard", "hm", "mvgd", "hm-mkl-hm", "hm-mvgd-hm", "default"]
+    )
+    def test_removed_methods_raise(
+        self, method: str, source_image: np.ndarray, reference_image: np.ndarray
+    ) -> None:
+        """The classic methods of ``color-matcher`` are gone."""
+        with pytest.raises(ValueError, match="Unsupported color transfer method"):
+            ColorTransferEngine(method=method)
+        with pytest.raises(ValueError, match="Unsupported color transfer method"):
+            fit_transfer(source_image, reference_image, method=method)
+
+    @pytest.mark.parametrize("method", FIT_METHODS)
     def test_transfer_image_all_methods(
         self,
         method: str,
@@ -204,7 +171,7 @@ class TestColorTransferEngine:
         assert result.dtype == np.uint8
         assert not np.array_equal(result, source_image)
 
-    @pytest.mark.parametrize("method", SUPPORTED_METHODS)
+    @pytest.mark.parametrize("method", FIT_METHODS)
     def test_bake_grid_all_methods(
         self,
         method: str,
@@ -228,7 +195,7 @@ class TestColorTransferEngine:
 class TestTransferModel:
     """Tests for fit_transfer / TransferModel (fit once, apply many times)."""
 
-    @pytest.mark.parametrize("method", SUPPORTED_METHODS)
+    @pytest.mark.parametrize("method", FIT_METHODS)
     def test_model_matches_bake_grid(
         self,
         method: str,
@@ -244,7 +211,7 @@ class TestTransferModel:
             model.apply(grid), engine.bake_grid(grid, source_image, reference_image)
         )
 
-    @pytest.mark.parametrize("method", SUPPORTED_METHODS)
+    @pytest.mark.parametrize("method", FIT_METHODS)
     def test_chunked_apply_equals_full_apply(
         self,
         method: str,
@@ -270,14 +237,8 @@ class TestTransferModel:
         source_image: np.ndarray,
         reference_image: np.ndarray,
     ) -> None:
-        engine = ColorTransferEngine(method="reinhard")
-        assert engine.fit(source_image, reference_image).method == "reinhard"
-
-    def test_same_image_mkl_is_identity(self, source_image: np.ndarray) -> None:
-        """Transferring an image onto itself leaves in-range colours unchanged."""
-        model = fit_transfer(source_image, source_image, method="mkl")
-        grid = generate_neutral_grid(17)
-        assert_array_almost_equal(model.apply(grid), grid, decimal=6)
+        engine = ColorTransferEngine(method="ambiance")
+        assert engine.fit(source_image, reference_image).method == "ambiance"
 
     def test_invalid_method_raises(
         self,
@@ -286,7 +247,6 @@ class TestTransferModel:
     ) -> None:
         with pytest.raises(ValueError, match="Unsupported"):
             fit_transfer(source_image, reference_image, method="nope")
-
 
 
 # ── Oklab decoupled transfer ─────────────────────────────────────────────────

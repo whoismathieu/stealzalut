@@ -73,7 +73,7 @@ class ExportWorker(QThread):
         output_path: str | Path,
         title: str = "StealZaLut",
         group: str = "StealZaLut",
-        method: str = "mkl",
+        method: str = "look",
         params: GradingParams | None = None,
         finishing: Finishing | None = None,
         model: TransferModel | None = None,

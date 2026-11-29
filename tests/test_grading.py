@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from stealzalut.core.color_transfer import SUPPORTED_METHODS, TransferModel, fit_transfer
+from stealzalut.core.color_transfer import FIT_METHODS, TransferModel, fit_transfer
 from stealzalut.core.colorspace import oklab_to_oklch, srgb_to_oklab
 from stealzalut.core.grading import (
     GradingParams,
@@ -85,7 +85,7 @@ class TestAdjustDisplacement:
 
 
 class TestBuildGrid:
-    @pytest.mark.parametrize("method", [m for m in SUPPORTED_METHODS if m != "zones"])
+    @pytest.mark.parametrize("method", [m for m in FIT_METHODS if m != "zones"])
     def test_passthrough_equals_raw_bake(self, method: str) -> None:
         """Default adjustments keep the exported .cube identical to the raw transfer."""
         m = fit_transfer(_image((180, 100, 80), 40, 1), _image((70, 120, 200), 35, 2), method)

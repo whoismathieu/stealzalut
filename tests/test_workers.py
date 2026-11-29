@@ -158,7 +158,7 @@ class TestTransferWorker:
         assert len(results) == 1
         assert not np.array_equal(results[0], source_image)
 
-    @pytest.mark.parametrize("method", ["mkl", "hm-mkl-hm"])
+    @pytest.mark.parametrize("method", ["look", "ambiance"])
     def test_preview_matches_exported_grid(
         self,
         qapp: QApplication,

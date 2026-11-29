@@ -8,7 +8,6 @@ It is fully testable with ``pytest`` without instantiating a
 from stealzalut.core.color_transfer import (
     METHOD_LABELS,
     SUPPORTED_METHODS,
-    AffineTransform,
     ColorTransferEngine,
 )
 from stealzalut.core.lut_engine import VALID_LUT_SIZES, generate_neutral_grid
@@ -18,7 +17,6 @@ __all__ = [
     "METHOD_LABELS",
     "SUPPORTED_METHODS",
     "VALID_LUT_SIZES",
-    "AffineTransform",
     "ColorTransferEngine",
     "generate_neutral_grid",
     "read_cube_size",

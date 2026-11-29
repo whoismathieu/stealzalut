@@ -483,8 +483,21 @@ class TestSeparationSlider:
             window._algo_combo.setCurrentIndex(window._algo_combo.findData("look"))
             assert not window._separation_slider.isHidden()
             assert not window._separation_label.isHidden()
-            window._algo_combo.setCurrentIndex(window._algo_combo.findData("oklab"))
-            assert window._separation_slider.isHidden()
+            assert not window._look_recipe_btn.isHidden()
+        finally:
+            window.stop_workers()
+
+    def test_rendu_settings_show_under_the_zones(
+        self, qapp: QApplication, default_settings: Settings
+    ) -> None:
+        """Zones are built on the Rendu: its settings apply there too, but the
+        look recipe (no zones in it) stays with the look method."""
+        window = MainWindow(settings=default_settings)
+        try:
+            window._algo_combo.setCurrentIndex(window._algo_combo.findData("zones"))
+            for widget in (window._separation_slider, window._locality_slider, window._focus_btn):
+                assert not widget.isHidden()
+            assert window._look_recipe_btn.isHidden()
         finally:
             window.stop_workers()
 

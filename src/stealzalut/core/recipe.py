@@ -21,6 +21,7 @@ from typing import Any
 from stealzalut.core.correspondence import (
     LEVELS,
     RETOUCH_RANGE,
+    STRENGTH_RANGE,
     CorrespondenceTable,
     Intent,
     Level,
@@ -87,6 +88,9 @@ class RecipeLink:
     origin: Origin | None = None
     keep_tone: float | None = None
     retouch: Retouch | None = None
+    #: Follow the « Rendu » (``True``) or go to the targets (``False``);
+    #: ``None`` = not given: a link that names targets goes to them.
+    follow: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,7 +242,7 @@ def _strength(value: Any, where: str) -> float:
             allowed = " | ".join(STRENGTH_WORDS)
             raise RecipeError(f"{where} : « {value} » inconnu (valeurs possibles : {allowed}).")
         return STRENGTH_WORDS[word]
-    return _number(value, where)
+    return _number(value, where, *STRENGTH_RANGE)
 
 
 def _separation(value: Any) -> float:
@@ -399,6 +403,9 @@ def _parse_link(raw: Any, index: int) -> RecipeLink:
         )
 
     origin = raw.get("origin")
+    follow = raw.get("follow")
+    if follow is not None and not isinstance(follow, bool):
+        raise RecipeError(f"{where} : « follow » doit valoir true ou false.")
     return RecipeLink(
         source_zone=zone,
         targets=targets,
@@ -411,6 +418,7 @@ def _parse_link(raw: Any, index: int) -> RecipeLink:
         origin=origin if origin in _ORIGINS else None,
         keep_tone=_optional_number(raw, "keep_tone", where),
         retouch=retouch,
+        follow=follow,
     )
 
 
@@ -529,9 +537,18 @@ def apply_recipe(
                 rationale=item.rationale,
                 keep_tone=item.keep_tone or 0.0,
                 retouch=item.retouch or Retouch(),
+                follow=_follows(item, current),
             )
         )
     return table
+
+
+def _follows(item: RecipeLink, current: Link) -> bool:
+    """Whether a link of a recipe follows the Rendu: as it says, else not when
+    it names targets (they were chosen), else as the link it replaces."""
+    if item.follow is not None:
+        return item.follow
+    return False if item.targets is not None else current.follow
 
 
 def merge_finishing(recipe: Recipe, current: Finishing) -> Finishing:
@@ -651,6 +668,7 @@ def recipe_to_dict(
             item["retouch"] = retouch
         if link.rationale:
             item["rationale"] = link.rationale
+        item["follow"] = link.follow
         item["origin"] = link.origin
         links.append(item)
 

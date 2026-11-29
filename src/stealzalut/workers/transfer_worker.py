@@ -152,7 +152,12 @@ class TransferWorker(QThread):
         if self._method == "zones":
             from stealzalut.core.zone_transfer import fit_zone_transfer
 
-            return fit_zone_transfer(self._source, self._reference, self._zone_count)
+            return fit_zone_transfer(
+                self._source,
+                self._reference,
+                self._zone_count,
+                reference_weights=self._reference_weights,
+            )
         if self._method == "look":
             from stealzalut.core.look import fit_look
 

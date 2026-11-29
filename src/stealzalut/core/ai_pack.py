@@ -416,19 +416,24 @@ Mon logiciel a découpé chaque image en zones de couleur. Fichiers joints :
 {render_file}
 ## Ta mission
 1. Décris brièvement ce que représente chaque zone (ex. « S3 : feuillage en contre-jour »).
-2. Pour chaque zone source, choisis quelle(s) zone(s) de la référence doivent lui
-   donner sa couleur, en raisonnant sur le RÔLE et l'AMBIANCE (lumière principale,
-   ombres, matière, sujet), pas sur la ressemblance de couleur. Tu peux répartir sur
-   plusieurs zones avec des poids, ou garder la zone telle quelle (`"keep": true`).
+2. Par défaut, chaque zone source suit le « Rendu » : le transfert global du
+   logiciel (courbe de tons et couleurs de la référence), qui est déjà bon sur la
+   plupart des zones. Ne donne des "targets" qu'aux zones que le Rendu traite mal :
+   la zone prend alors la couleur de ces zones de la référence, choisies sur le
+   RÔLE et l'AMBIANCE (lumière principale, ombres, matière, sujet), pas sur la
+   ressemblance de couleur. Tu peux répartir sur plusieurs zones avec des poids,
+   doser une zone avec "strength" sans lui donner de cible, ou la garder telle
+   quelle (`"keep": true`).
 3. Protège ce qui doit rester crédible : peau, éléments de marque, blancs.
 4. Ajuste avec des intentions qualitatives si besoin (plus chaud, moins saturé…).
 5. Corrige l'auto_matching seulement là où il est mauvais.
 
 ## D'abord, choisis le mode : "zones" ou "ambiance"
 {mode_note}
-- "zones" : chaque zone source prend la couleur d'une ou plusieurs zones de la
-  référence. Idéal quand la référence a une vraie palette (plusieurs couleurs
-  qui jouent des rôles : ciel, peau, feuillage, enseignes…).
+- "zones" : le Rendu, réglable zone par zone ; une zone peut aussi prendre la
+  couleur d'une ou plusieurs zones de la référence. Idéal quand la référence a
+  une vraie palette (plusieurs couleurs qui jouent des rôles : ciel, peau,
+  feuillage, enseignes…).
 - "ambiance" : la référence est lue comme une dominante par tons (sa couleur
   dans les ombres, les tons moyens, les lumières), AJOUTÉE aux couleurs de la
   photo ; les couleurs vives de la photo (néons, enseignes, feux) gardent leur
@@ -449,7 +454,7 @@ le look disparaît presque. Donc :
   mix 1.0. Ne baisse que là où c'est voulu (une zone précise à adoucir), jamais
   partout « par prudence ».
 - Barème de strength : off = 0 %, subtle = 30 %, medium = 60 %, strong = 85 %,
-  full = 100 %.
+  full = 100 % ; un nombre jusqu'à 1.5 renforce une zone au-delà du Rendu.
 - preserve_neutrals : laisse-le à 0 en général. Sur une photo peu saturée il
   bride presque tout l'effet. Pour protéger des blancs ou des gris précis,
   utilise plutôt "keep": true sur leur zone.
@@ -494,7 +499,8 @@ toutes les parties de l'image qui ont ces couleurs.
 - N'invente AUCUNE valeur de couleur (pas de RGB, hex, lift, gamma…).
 - Utilise uniquement les identifiants présents dans analysis.json :
   sources {source_ids}, références {reference_ids}.
-- Échelles : strength ∈ off | subtle | medium | strong | full ;
+- Échelles : strength ∈ off | subtle | medium | strong | full, ou un nombre
+  de 0 à 1.5 ; une entrée sans "targets" garde le Rendu ;
   intentions possibles : lightness (plus clair / sombre), saturation, warmth
   (+ plus chaud, - plus froid), tint (+ magenta, - vert), chacune ∈
   -large | -medium | -small | 0 | +small | +medium | +large.

@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QSlider
 
 from stealzalut.config import Settings
 from stealzalut.core.correspondence import (
@@ -474,6 +474,54 @@ class TestMainWindowZones:
             and not (window._transfer_worker and window._transfer_worker.isRunning()),
         )
         return window
+
+    def test_rendu_settings_reach_the_zones(
+        self, qapp: QApplication, image_paths: tuple[Path, Path]
+    ) -> None:
+        """Locality and separation dose the Rendu the zones are built on."""
+        window = self._window(qapp, image_paths)
+        try:
+            window._locality_slider.setValue(window._locality_slider.maximum())
+            window._separation_slider.setValue(0)
+            effective = window._effective_model(window._zone_model)
+            look = effective.look
+            assert look is not None
+            assert look.reach is not None and look.separation == 0.0
+            assert window._zone_model.look.reach is None  # the cached fit is untouched
+        finally:
+            window.stop_workers()
+
+    def test_refit_for_focus_keeps_the_user_links(
+        self, qapp: QApplication, image_paths: tuple[Path, Path]
+    ) -> None:
+        """Weighting the reference refits the Rendu, not the user's zones."""
+        window = self._window(qapp, image_paths)
+        try:
+            auto = window._history.current.table
+            new_target = next(r for r in (1, 2, 3) if r not in auto.link(1).targets)
+            window._corr_view._emit_table(retarget(auto, 1, new_target))
+            edited = window._history.current.table
+            fitted = window._zone_model
+            window._set_focus(1, 2.0)
+            _wait(
+                qapp,
+                lambda: window._zone_model is not fitted
+                and not (window._transfer_worker and window._transfer_worker.isRunning()),
+            )
+            assert window._history.current.table == edited
+            assert not window._history.current.table.link(1).follow
+        finally:
+            window.stop_workers()
+
+    def test_strength_goes_up_to_150(
+        self, qapp: QApplication, image_paths: tuple[Path, Path]
+    ) -> None:
+        window = self._window(qapp, image_paths)
+        try:
+            slider = window._inspector.findChild(QSlider, "inspector_strength")
+            assert slider is not None and slider.maximum() == 150
+        finally:
+            window.stop_workers()
 
     def test_editor_shows_zones_and_undo_works(
         self, qapp: QApplication, image_paths: tuple[Path, Path]

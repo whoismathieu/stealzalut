@@ -1548,8 +1548,7 @@ class MainWindow(QMainWindow):
         if show and stats is not None:
             self._mode_hint_label.setText(
                 f"La référence est dominée par une seule couleur ({dominant_colour_name(stats.hue)}"
-                "). Avec cette méthode, toute la photo prendrait cette couleur, comme un filtre. "
-                "Le mode Ambiance l'ajoute comme une dominante par tons et garde la couleur "
+                "). Le mode Ambiance l'ajoute comme une dominante par tons et garde la couleur "
                 "des néons, enseignes et lumières."
             )
         self._mode_hint.setVisible(show)
@@ -1777,7 +1776,23 @@ class MainWindow(QMainWindow):
         self._conflict_banner.show()
 
     def _setup_zone_editor(self, model: ZoneTransferModel) -> None:
-        """Show the zones of a freshly fitted model, with its automatic table."""
+        """Show the zones of a freshly fitted model, with its automatic table.
+
+        When only the Rendu under the zones was refitted (same images and zone
+        count, another weighting of the reference), the user's table is kept.
+        """
+        previous, table = self._zone_model, self._history.current.table
+        if (
+            previous is not None
+            and previous.analysis_id == model.analysis_id
+            and table is not None
+            and table.is_compatible(model.source.ids, model.reference.ids)
+        ):
+            self._zone_model = model
+            self._corr_view.set_data(model.source, model.reference, table, model.table)
+            self._refresh_inspector()
+            self._update_conflicts()
+            return
         self._zone_model = model
         self._history.reset(replace(self._history.current, table=model.table))
         self._corr_view.set_data(model.source, model.reference, model.table, model.table)
@@ -1828,7 +1843,11 @@ class MainWindow(QMainWindow):
         table = state.table
         if table is None or not table.is_compatible(model.source.ids, model.reference.ids):
             table = model.table
-        return model.with_table(table).with_params(ZoneBakeParams(tau=state.tau))
+        prepared = _prepare_model(
+            state.tau, state.separation, state.protect_vivid, state.locality, model
+        )
+        assert isinstance(prepared, ZoneTransferModel)
+        return prepared.with_table(table)
 
     def _tau(self) -> float:
         return self._tau_slider.value() / _TAU_STEPS
@@ -1936,6 +1955,8 @@ class MainWindow(QMainWindow):
     def _update_zone_panel_visibility(self) -> None:
         self._corr_group.setVisible(self._current_method == "zones")
         is_look = self._current_method == "look"
+        # Zones are built on the Rendu: its own settings apply there too
+        on_look = self._current_method in ("look", "zones")
         for widget in (
             self._separation_label,
             self._separation_slider,
@@ -1944,9 +1965,9 @@ class MainWindow(QMainWindow):
             self._locality_slider,
             self._locality_value,
             self._focus_btn,
-            self._look_recipe_btn,
         ):
-            widget.setVisible(is_look)
+            widget.setVisible(on_look)
+        self._look_recipe_btn.setVisible(is_look)
 
     def _update_undo_buttons(self) -> None:
         self._undo_btn.setEnabled(self._history.can_undo)
@@ -1956,7 +1977,7 @@ class MainWindow(QMainWindow):
         """Model cache key: the method, plus the zone count for zones."""
         method = str(self._algo_combo.currentData())
         if method == "zones":
-            return f"zones:{self._zone_count}"
+            return f"zones:{self._zone_count}:{self._history.current.focus}"
         if method == "look":
             return f"look:{self._history.current.focus}"
         return method
@@ -2064,8 +2085,9 @@ class MainWindow(QMainWindow):
         if isinstance(model, ZoneTransferModel):
             self._setup_zone_editor(model)
         source = self._source_zone.image_rgb
-        if isinstance(model, LookTransferModel) and source is not None:
-            self._look_diagnostics = look_diagnostics(model, source)
+        look = model.look if isinstance(model, ZoneTransferModel) else model
+        if isinstance(look, LookTransferModel) and source is not None:
+            self._look_diagnostics = look_diagnostics(look, source)
             self._update_mode_hint()
 
     def _on_grid_ready(self, result: GridResult) -> None:
@@ -2207,8 +2229,17 @@ def _prepare_model(
     locality: float,
     model: TransferModel,
 ) -> TransferModel:
-    """Apply the user's separation settings to a freshly fitted model."""
+    """Apply the user's separation settings to a freshly fitted model.
+
+    The zones are built on a « Rendu » transfer: its separation, vivid
+    protection and locality apply under the zones as well.
+    """
     if isinstance(model, ZoneTransferModel):
+        look = model.look
+        if look is not None:
+            model = model.with_global(
+                _prepare_model(tau, separation, protect_vivid, locality, look)
+            )
         return model.with_params(ZoneBakeParams(tau=tau))
     if isinstance(model, LookTransferModel):
         model = model.with_separation(separation).with_locality(locality)

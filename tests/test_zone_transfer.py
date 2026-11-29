@@ -9,7 +9,7 @@ import pytest
 
 from stealzalut.core.color_transfer import fit_transfer
 from stealzalut.core.colorspace import oklab_to_oklch, srgb_to_oklab
-from stealzalut.core.correspondence import CorrespondenceTable, Intent, Link
+from stealzalut.core.correspondence import CorrespondenceTable, Intent, Link, retarget
 from stealzalut.core.grading import build_grid
 from stealzalut.core.lut_engine import generate_neutral_grid
 from stealzalut.core.zone_transfer import (
@@ -77,7 +77,40 @@ class TestZoneTransfer:
         assert m.method == "zones"
         assert m.fold_reference() is m.global_model
 
+    def test_automatic_zones_are_the_rendu(self, model: ZoneTransferModel) -> None:
+        """Every automatic link follows the Rendu: the zones give the Rendu exactly."""
+        assert all(link.follow for link in model.table.links)
+        look = model.look
+        assert look is not None
+        grid = generate_neutral_grid(17)
+        np.testing.assert_allclose(model.apply(grid), look.apply(grid), atol=1e-12)
+        np.testing.assert_allclose(
+            build_grid(model, 17).grid, build_grid(look, 17).grid, atol=1e-12
+        )
+
+    @pytest.mark.parametrize("strength", [0.0, 0.5, 1.5])
+    def test_strength_doses_the_rendu(self, model: ZoneTransferModel, strength: float) -> None:
+        zone_id = 3
+        table = model.table.with_link(replace(model.table.link(zone_id), strength=strength))
+        dosed = model.with_table(table)
+        lab = _zone_lab(model, zone_id)
+        rendu = model.displacement(lab)
+        moved = dosed.displacement(lab)
+        assert moved[0, 0] == pytest.approx(rendu[0, 0], abs=1e-9)  # tone untouched
+        ratio = np.linalg.norm(moved[0, 1:]) / np.linalg.norm(rendu[0, 1:])
+        assert ratio == pytest.approx(strength, abs=0.1)
+
+    def test_retarget_stops_following(self, model: ZoneTransferModel) -> None:
+        table = retarget(model.table, 3, 1)
+        assert not table.link(3).follow
+        assert all(link.follow for link in table.links if link.source_zone != 3)
+
     def test_each_zone_moves_towards_its_target(self, model: ZoneTransferModel) -> None:
+        """A zone sent to its targets (instead of the Rendu) goes towards them."""
+        table = model.table
+        for link in table.links:
+            table = table.with_link(replace(link, follow=False))
+        model = model.with_table(table)
         for link in model.table.links:
             src_ab = _zone_lab(model, link.source_zone)[0, 1:]
             out_ab = _apply_lab(model, _zone_lab(model, link.source_zone))[0, 1:]
@@ -96,7 +129,9 @@ class TestZoneTransfer:
     def test_retargeting_changes_only_that_zone(self, model: ZoneTransferModel) -> None:
         other_target = 1 if 1 not in model.table.link(3).targets else 3
         edited = model.with_table(
-            model.table.with_link(Link(source_zone=3, targets={other_target: 1.0}))
+            model.table.with_link(
+                Link(source_zone=3, targets={other_target: 1.0}, follow=False)
+            )
         )
         before = _apply_lab(model, _zone_lab(model, 1))
         after = _apply_lab(edited, _zone_lab(model, 1))
@@ -189,7 +224,7 @@ class TestConflicts:
         if len(greens) < 2:
             pytest.skip("k-means merged the two greens")
         a, b = greens[:2]
-        table = m.table.with_link(Link(source_zone=a, targets={1: 1.0}))
-        table = table.with_link(Link(source_zone=b, targets={3: 1.0}))
+        table = m.table.with_link(Link(source_zone=a, targets={1: 1.0}, follow=False))
+        table = table.with_link(Link(source_zone=b, targets={3: 1.0}, follow=False))
         conflicts = find_conflicts(m.with_table(table))
         assert any({c.zone_a, c.zone_b} == {a, b} for c in conflicts)

@@ -63,6 +63,9 @@ class Retouch:
 #: Range of every :class:`Retouch` value.
 RETOUCH_RANGE: tuple[float, float] = (-1.0, 1.0)
 
+#: Range of :attr:`Link.strength`: a zone can be toned down or pushed further.
+STRENGTH_RANGE: tuple[float, float] = (0.0, 1.5)
+
 
 @dataclass(frozen=True, slots=True)
 class Link:
@@ -73,8 +76,9 @@ class Link:
         targets: ``{reference_zone_id: weight}`` summing to 1; empty means
             "keep this zone's colours" (its tone still follows the image).
         strength: Dose of the zone's own choice (colour, opt-in target
-            lightness): 0 = keeps its colours, 1 = full transfer.  It never
-            changes the global tone mapping, which all unlocked zones share.
+            lightness), in :data:`STRENGTH_RANGE`: 0 = keeps its colours,
+            1 = full transfer, 1.5 = half as much again.  It never changes
+            the global tone mapping, which all unlocked zones share.
         luminance_strength: How much the zone takes its target's lightness
             (``None`` / 0 = follow the global tone mapping, 1 = target
             lightness; may fold the LUT if zones swap lightness order).
@@ -87,6 +91,10 @@ class Link:
             following the image's tone mapping (0 = follows it, 1 = keeps
             the lightness it has in the source).
         retouch: Continuous manual retouch (exposure, saturation, warmth, tint).
+        follow: The zone takes the colours the « Rendu » transfer gives it,
+            dosed by ``strength`` (``True``, every automatic link), instead of
+            being carried towards the colours of its ``targets`` (``False``,
+            once the user or an AI chose them).
     """
 
     source_zone: int
@@ -100,6 +108,7 @@ class Link:
     rationale: str = ""
     keep_tone: float = 0.0
     retouch: Retouch = Retouch()
+    follow: bool = True
 
     def __hash__(self) -> int:  # dict field: hash on identity-stable fields only
         return hash((self.source_zone, tuple(sorted(self.targets.items())), self.strength))
@@ -191,7 +200,8 @@ def retarget(
         add: Add the target next to the existing ones (equal share for the
             newcomer, the others scaled down) instead of replacing them.
 
-    A retargeted zone is unlocked; any AI rationale no longer applies.
+    A retargeted zone is unlocked, no longer follows the « Rendu » transfer
+    (:attr:`Link.follow`), and any AI rationale no longer applies.
     """
     link = table.link(source_zone)
     if add and link.targets:
@@ -203,7 +213,7 @@ def retarget(
     else:
         targets = {reference_zone: 1.0}
     return table.with_link(
-        replace(link, targets=targets, locked=False, origin=origin, rationale="")
+        replace(link, targets=targets, locked=False, origin=origin, rationale="", follow=False)
     )
 
 
@@ -226,7 +236,7 @@ def link_without_target(link: Link, reference_zone: int, origin: Origin = "user"
     rest = {k: w for k, w in link.targets.items() if k != reference_zone}
     total = sum(rest.values())
     targets = {k: w / total for k, w in rest.items()} if total > 0 else _equal(rest)
-    return replace(link, targets=targets, origin=origin)
+    return replace(link, targets=targets, origin=origin, follow=False)
 
 
 def set_target_weight(link: Link, reference_zone: int, weight: float) -> Link:
@@ -243,7 +253,7 @@ def set_target_weight(link: Link, reference_zone: int, weight: float) -> Link:
         else {k: (1.0 - weight) / len(others) for k in others}
     )
     targets = {k: (weight if k == reference_zone else scaled[k]) for k in link.targets}
-    return replace(link, targets=targets, origin="user")
+    return replace(link, targets=targets, origin="user", follow=False)
 
 
 def set_locked(table: CorrespondenceTable, source_zone: int, locked: bool) -> CorrespondenceTable:

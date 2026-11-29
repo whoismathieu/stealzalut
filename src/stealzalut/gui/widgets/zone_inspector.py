@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from stealzalut.core.correspondence import (
     RETOUCH_RANGE,
+    STRENGTH_RANGE,
     Level,
     Link,
     link_without_target,
@@ -37,8 +38,14 @@ from stealzalut.core.zone_transfer import retouch_from_intent
 from stealzalut.gui.zone_text import ORIGIN_WORDS, RETOUCH_KINDS, pct, signed_pct
 
 _STRENGTHS: tuple[tuple[str, str, str], ...] = (
-    ("strength", "Force", "Quantité de transfert pour cette zone (0 = inchangée)."),
-    ("chroma_strength", "Couleur", "Part de la couleur de la cible prise par cette zone."),
+    (
+        "strength",
+        "Force",
+        "Quantité de transfert pour cette zone : 0 = elle garde ses couleurs,\n"
+        "100 = le Rendu (ou sa cible), 150 = moitié plus fort.\n"
+        "La luminosité suit toujours le reste de l'image.",
+    ),
+    ("chroma_strength", "Couleur", "Part de la couleur prise par cette zone."),
     (
         "luminance_strength",
         "Lumière cible",
@@ -55,6 +62,12 @@ _KEEP_TONE_TOOLTIP = (
 )
 #: Slider units for a retouch of 1.
 _RETOUCH_STEPS = 100
+_TARGETS_TITLE = "Cibles dans la référence"
+#: While the zone follows the Rendu, its automatic targets are only a proposal.
+_FOLLOW_TARGETS_TITLE = (
+    "Zone proche dans la référence (pas utilisée : la zone suit le Rendu ;"
+    " glisse-la vers une zone de droite pour lui donner cette cible)"
+)
 
 
 def _swatch(hex_color: str, size: int = 16) -> QLabel:
@@ -95,6 +108,7 @@ class ZoneInspector(QWidget):
         self._header_swatch = _swatch("#000000", 20)
         self._title = QLabel()
         self._title.setObjectName("inspectorTitle")
+        self._title.setWordWrap(True)
         header.addWidget(self._header_swatch)
         header.addWidget(self._title, stretch=1)
         root.addLayout(header)
@@ -123,7 +137,7 @@ class ZoneInspector(QWidget):
         for field, label, tooltip in _STRENGTHS:
             slider = QSlider(Qt.Orientation.Horizontal)
             slider.setObjectName(f"inspector_{field}")
-            slider.setRange(0, 100)
+            slider.setRange(0, round(STRENGTH_RANGE[1] * 100) if field == "strength" else 100)
             slider.setToolTip(tooltip)
             slider.valueChanged.connect(lambda v, f=field: self._on_strength(f, v))
             value = QLabel()
@@ -179,9 +193,10 @@ class ZoneInspector(QWidget):
         grid.setColumnStretch(1, 1)
         body.addLayout(grid)
 
-        targets_title = QLabel("Cibles dans la référence")
-        targets_title.setObjectName("inspectorSection")
-        body.addWidget(targets_title)
+        self._targets_title = QLabel(_TARGETS_TITLE)
+        self._targets_title.setObjectName("inspectorSection")
+        self._targets_title.setWordWrap(True)
+        body.addWidget(self._targets_title)
         self._targets_box = QVBoxLayout()
         self._targets_box.setSpacing(3)
         body.addLayout(self._targets_box)
@@ -230,9 +245,12 @@ class ZoneInspector(QWidget):
         self._header_swatch.setStyleSheet(
             f"background-color: {zone.hex}; border: 1px solid rgba(0,0,0,90); border-radius: 3px;"
         )
+        follows = link.follow and not link.locked
         self._title.setText(
             f"<b>S{zone.id}</b> · {pct(zone.area)} de l'image · réglée {ORIGIN_WORDS[link.origin]}"
+            + (" · suit le Rendu" if follows else "")
         )
+        self._targets_title.setText(_FOLLOW_TARGETS_TITLE if follows else _TARGETS_TITLE)
 
         key = (zone.id, tuple(sorted(link.targets)))
         if key != self._targets_key:
@@ -270,7 +288,7 @@ class ZoneInspector(QWidget):
                 slider.setEnabled(not link.locked)
                 self._strength_values[field].setText(pct(value))
             self._strength_sliders["chroma_strength"].setEnabled(
-                not link.locked and bool(link.targets)
+                not link.locked and (link.follow or bool(link.targets))
             )
             self._strength_sliders["luminance_strength"].setEnabled(
                 not link.locked and bool(link.targets)

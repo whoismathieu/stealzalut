@@ -24,6 +24,7 @@ from stealzalut.core.colorspace import (
 )
 from stealzalut.core.correspondence import Intent, Link, Retouch
 from stealzalut.core.grading import GradingParams, build_grid, skin_mask
+from stealzalut.core.look import LookTransferModel
 from stealzalut.core.lut_apply import apply_lut_colors
 from stealzalut.core.recipe import (
     RecipeError,
@@ -35,7 +36,6 @@ from stealzalut.core.recipe import (
 from stealzalut.core.zone_transfer import (
     EXPOSURE_GAMMA,
     RETOUCH_EXPOSURE,
-    ToneGlobalModel,
     ZoneTransferModel,
     _exposure_lift,
     fit_zone_transfer,
@@ -213,12 +213,20 @@ def test_a_small_zone_follows_every_slider(model: ZoneTransferModel) -> None:
 
 @pytest.mark.parametrize(
     "retouch",
-    [Retouch(saturation=-1.0), Retouch(warmth=-1.0), Retouch(tint=1.0), Retouch(exposure=0.6)],
+    # The Rendu makes the skin a saturated red: a tint towards green stays
+    # within what a display shows, one towards magenta is gamut-compressed
+    [Retouch(saturation=-1.0), Retouch(warmth=-1.0), Retouch(tint=-1.0), Retouch(exposure=0.6)],
 )
 def test_the_lut_carries_the_retouch(model: ZoneTransferModel, retouch: Retouch) -> None:
     """What the engine computes for the zone is what the baked grid gives,
-    up to the colours a display can show (a dark colour holds little chroma)."""
+    up to the colours a display can show (a dark colour holds little chroma).
+
+    The dark reference sends the skin down to L ≈ 0.1, where a chroma
+    retouch can hardly be seen: the zone keeps its own lightness, as the
+    user would do for a skin that came out too dark.
+    """
     zone = _skin_zone(model)
+    model = _with(model, zone, keep_tone=1.0)
     edited = _with(model, zone, retouch=retouch)
     engine = edited.apply_lab(_skin_lab())
     shown = srgb_to_oklab(oklab_to_srgb(gamut_compress(engine)))[0]
@@ -303,8 +311,9 @@ def test_slider_position_of_a_level() -> None:
 
 
 def test_global_tone_is_a_monotone_curve(model: ZoneTransferModel) -> None:
+    """The zones are built on the Rendu: its tone curve is the global tone."""
     tone = model.global_model
-    assert isinstance(tone, ToneGlobalModel) and model.fold_reference() is tone
+    assert isinstance(tone, LookTransferModel) and model.fold_reference() is tone
     assert np.all(np.diff(tone.tone_y) >= 0.0)
     grey = np.column_stack([np.linspace(-0.05, 1.05, 200), np.zeros(200), np.zeros(200)])
     assert np.all(np.diff(tone.apply_lab(grey)[:, 0]) >= 0.0)
@@ -312,13 +321,12 @@ def test_global_tone_is_a_monotone_curve(model: ZoneTransferModel) -> None:
 
 
 def test_dark_tones_are_not_sent_to_black(model: ZoneTransferModel) -> None:
-    """The straight line of the Oklab transfer sends the low mid-tones under
-    the reference's own shadows; the curve cannot."""
+    """A straight line sends the low mid-tones under the reference's own
+    shadows; the Rendu's quantile curve cannot."""
     tone = model.global_model
-    assert isinstance(tone, ToneGlobalModel)
+    assert isinstance(tone, LookTransferModel)
     dark = np.array([[0.20, 0.0, 0.0]])
     assert tone.apply_lab(dark)[0, 0] > 0.02
-    assert tone.apply_lab(dark)[0, 0] >= tone.colour.apply_lab(dark)[0, 0]
 
 
 # ── Skin window ──────────────────────────────────────────────────────────────

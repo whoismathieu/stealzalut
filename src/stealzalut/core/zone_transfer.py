@@ -1,20 +1,28 @@
-"""Zone-based colour transfer: each source zone gets its own target.
+"""Zone-based colour transfer, built on the « Rendu » transfer.
 
-For every point ``c`` of the LUT grid (in Oklab):
+The global component is the « Rendu » transfer itself
+(:class:`~stealzalut.core.look.LookTransferModel`): its monotone tone curve
+gives every colour its lightness, and its chroma displacement is what a zone
+takes by default.  For every point ``c`` of the LUT grid (in Oklab):
 
-1. Each source zone ``k`` proposes a displacement ``Δ_k(c)``: a 2×2 chroma
-   map from the zone's statistics to those of its target reference zones,
-   dosed by the link's strengths.  Lightness follows the global transfer
-   unless the link opts in (see :func:`zone_delta`), which keeps the grid
-   free of folds.
-2. A *global* component (Oklab chroma transfer and a monotone tone curve on
-   the whole images, :class:`ToneGlobalModel`) covers colours that belong to
-   no source zone.
+1. Each source zone ``k`` proposes a displacement ``Δ_k(c)`` (see
+   :func:`zone_delta`):
+
+   * a zone that **follows** the Rendu (every automatic link) takes the
+     Rendu's chroma displacement, dosed by its strength (0 to 1.5);
+   * a zone sent to chosen reference zones (by the user or an AI) takes a
+     2×2 chroma map from its statistics to those of its targets.
+
+   Lightness follows the Rendu's tone curve in both cases unless the link
+   opts in, which keeps the grid free of folds.
+2. Colours that belong to no source zone take the Rendu transfer unchanged.
 3. Soft membership weights (Mahalanobis distance to each zone, softmax)
    blend the displacements::
 
        G(c) = c + Σ_k softmax(logit)_k · Δ_k(c)
 
+   With every zone following the Rendu at full strength, ``G`` *is* the
+   Rendu transfer: zones only change what the user (or an AI) changes.
 4. The **manual retouch** of a zone (keeping its own lightness, exposure,
    saturation, warmth, tint: :func:`zone_retouch`) is a second displacement,
    added after the global adjustments so that they never dose it.
@@ -35,16 +43,14 @@ from numpy.typing import NDArray
 
 from stealzalut.core.color_transfer import (
     OKLAB_SCALE_LIMITS,
-    OklabTransferModel,
     TransferModel,
     _bound_symmetric,
     _compute_mkl_matrix,
-    fit_transfer,
 )
 from stealzalut.core.colorspace import gamut_compress, oklab_to_srgb, srgb_to_oklab
 from stealzalut.core.correspondence import CorrespondenceTable, Intent, Level, Link, Retouch
 from stealzalut.core.grading import smoothstep
-from stealzalut.core.look import fit_tone_curve
+from stealzalut.core.look import LookTransferModel, fit_look
 from stealzalut.core.matching import match_zones
 from stealzalut.core.palette import (
     DEFAULT_ZONE_COUNT,
@@ -52,7 +58,6 @@ from stealzalut.core.palette import (
     Zone,
     ZonePalette,
     analysis_id,
-    analysis_oklab,
     analyze_zones,
     colour_stats,
 )
@@ -128,44 +133,15 @@ class Conflict:
     displacement_gap: float
 
 
-@dataclass(frozen=True, slots=True, eq=False)
-class ToneGlobalModel(TransferModel):
-    """Global component of the zones method: affine chroma, monotone tone curve.
-
-    The plain Oklab transfer maps lightness with a straight line; under a
-    dark or contrasted reference that line sends the low mid-tones to
-    black.  The quantile-matched curve of the look method cannot go below
-    the reference's own shadows and its slope is bounded.
-
-    Attributes:
-        colour: The Oklab transfer, used for chroma.
-        tone_x: Input lightness samples of the curve, regular in ``[0, 1]``.
-        tone_y: Output lightness at these samples (non-decreasing).
-    """
-
-    colour: OklabTransferModel
-    tone_x: F64
-    tone_y: F64
-
-    @property
-    def method(self) -> str:
-        return "oklab"
-
-    def apply(self, colors: F64) -> F64:
-        return oklab_to_srgb(gamut_compress(self.apply_lab(srgb_to_oklab(colors))))
-
-    def apply_lab(self, lab: F64) -> F64:
-        out = self.colour.apply_lab(lab)
-        lightness = lab[:, 0]
-        inside = np.interp(lightness, self.tone_x, self.tone_y)
-        # Outside [0, 1] (colours no display can show) the curve goes on at slope 1
-        out[:, 0] = inside + (lightness - np.clip(lightness, 0.0, 1.0))
-        return out
-
-
 @dataclass(frozen=True, slots=True)
 class ZoneTransferModel(TransferModel):
-    """Transfer driven by a correspondence table between colour zones."""
+    """Transfer driven by a correspondence table between colour zones.
+
+    Attributes:
+        global_model: The « Rendu » transfer the zones are built on (any
+            :class:`TransferModel` works; :func:`fit_zone_transfer` gives a
+            :class:`~stealzalut.core.look.LookTransferModel`).
+    """
 
     source: ZonePalette
     reference: ZonePalette
@@ -193,6 +169,17 @@ class ZoneTransferModel(TransferModel):
 
     def with_params(self, params: ZoneBakeParams) -> ZoneTransferModel:
         return replace(self, params=params)
+
+    def with_global(self, global_model: TransferModel) -> ZoneTransferModel:
+        """Same zones and table on another global transfer (e.g. the Rendu
+        with other separation or locality settings; no refit)."""
+        return replace(self, global_model=global_model)
+
+    @property
+    def look(self) -> LookTransferModel | None:
+        """The « Rendu » transfer the zones are built on, if it is one."""
+        model = self.global_model
+        return model if isinstance(model, LookTransferModel) else None
 
     def apply(self, colors: F64) -> F64:
         return oklab_to_srgb(gamut_compress(self.apply_lab(srgb_to_oklab(colors))))
@@ -298,42 +285,50 @@ def zone_delta(
 ) -> F64:
     """Displacement proposed by one source zone for colours *lab* ``(N, 3)``.
 
-    Zones choose **colours** (chroma).  Lightness follows the global
-    transfer (*global_delta*), which is monotonic: taking each zone's target
-    lightness would fold the grid whenever the matching does not preserve
-    the lightness order (e.g. a bright sky matched to a dark sea).  A link
-    can still opt in with ``luminance_strength`` (0 = global tone,
-    1 = target zone's lightness).
+    Lightness follows the global transfer (*global_delta*, the Rendu's
+    monotone tone curve): taking each zone's own target lightness would fold
+    the grid whenever the matching does not preserve the lightness order
+    (e.g. a bright sky matched to a dark sea).  A link can still opt in with
+    ``luminance_strength`` (0 = global tone, 1 = its targets' lightness).
 
-    ``strength`` doses what the zone *chooses* (its colour, and its opt-in
-    target lightness), never the shared global tone: zones dosed differently
-    must keep the same lightness mapping, or neighbours would swap tones
-    (folds, then forced smoothing that blends the zones together).  Only a
-    locked zone leaves its colours completely untouched.
+    Chroma depends on :attr:`~stealzalut.core.correspondence.Link.follow`:
+
+    * a following zone takes the global chroma displacement, times
+      ``strength × chroma_strength`` (1 = exactly the Rendu, 0 = the zone
+      keeps its colours, 1.5 = half as much again);
+    * any other zone takes a 2×2 chroma map from its own statistics to those
+      of its targets, dosed the same way.
+
+    ``strength`` doses what the zone *chooses*, never the shared global
+    tone: zones dosed differently must keep the same lightness mapping, or
+    neighbours would swap tones (folds, then forced smoothing that blends
+    the zones together).  Only a locked zone leaves its colours completely
+    untouched.
     """
     delta = np.zeros_like(lab)
     if link.locked:
         return delta
 
     delta[:, 0] = global_delta[:, 0]
-    if link.targets and link.strength > 0.0:
-        lo, hi = OKLAB_SCALE_LIMITS
-        t_mean, t_cov = _target_moments(reference, link.targets)
+    chroma = 1.0 if link.chroma_strength is None else link.chroma_strength
+    dose = link.strength * chroma
+    lum = 0.0 if link.luminance_strength is None else link.luminance_strength
+    if link.follow:
+        delta[:, 1:] = dose * global_delta[:, 1:]
+    if not link.targets or link.strength <= 0.0 or (link.follow and lum == 0.0):
+        return delta
 
-        sigma_s = float(np.sqrt(zone.cov[0, 0]))
-        sigma_t = float(np.sqrt(t_cov[0, 0]))
-        scale = float(np.clip(sigma_t / max(sigma_s, 1e-6), lo, hi))
+    lo, hi = OKLAB_SCALE_LIMITS
+    t_mean, t_cov = _target_moments(reference, link.targets)
+    sigma_s = float(np.sqrt(zone.cov[0, 0]))
+    sigma_t = float(np.sqrt(t_cov[0, 0]))
+    scale = float(np.clip(sigma_t / max(sigma_s, 1e-6), lo, hi))
+    new_l = t_mean[0] + scale * (lab[:, 0] - zone.mean[0])
+    delta[:, 0] += link.strength * lum * (new_l - lab[:, 0] - global_delta[:, 0])
+    if not link.follow:
         chroma_map = _bound_symmetric(_compute_mkl_matrix(zone.cov[1:, 1:], t_cov[1:, 1:]), lo, hi)
-
-        new_l = t_mean[0] + scale * (lab[:, 0] - zone.mean[0])
         new_ab = t_mean[1:] + (lab[:, 1:] - zone.mean[1:]) @ chroma_map.T
-
-        lum = 0.0 if link.luminance_strength is None else link.luminance_strength
-        chroma = 1.0 if link.chroma_strength is None else link.chroma_strength
-        zone_dl = new_l - lab[:, 0]
-        delta[:, 0] += link.strength * lum * (zone_dl - global_delta[:, 0])
-        delta[:, 1:] = link.strength * chroma * (new_ab - lab[:, 1:])
-
+        delta[:, 1:] = dose * (new_ab - lab[:, 1:])
     return delta
 
 
@@ -462,17 +457,21 @@ def fit_zone_transfer(
     reference: NDArray[np.uint8],
     zone_count: int = DEFAULT_ZONE_COUNT,
     params: ZoneBakeParams | None = None,
+    reference_weights: F64 | None = None,
 ) -> ZoneTransferModel:
-    """Analyse both images into zones and match them automatically.
+    """Analyse both images into zones, on top of the Rendu transfer.
 
     Args:
         source: Source image, **RGB** uint8.
         reference: Reference image, **RGB** uint8.
         zone_count: Requested zones per image.
         params: Blending parameters (defaults: :class:`ZoneBakeParams`).
+        reference_weights: What the Rendu reads in the reference (see
+            :func:`~stealzalut.core.look.fit_look`).
 
     Returns:
-        A model whose table holds the automatic correspondences.
+        A model whose zones all follow the Rendu; its table holds the
+        automatic correspondences, which matter once a zone stops following.
     """
     src_palette = analyze_zones(source, zone_count)
     ref_palette = analyze_zones(reference, zone_count)
@@ -481,23 +480,13 @@ def fit_zone_transfer(
         source=src_palette,
         reference=ref_palette,
         table=table,
-        global_model=fit_global(source, reference),
+        global_model=fit_look(source, reference, reference_weights),
         params=params or ZoneBakeParams(),
         analysis_id=analysis_id(source, reference, zone_count),
         source_colours=colour_stats(source),
         reference_colours=colour_stats(reference),
     )
     return model.with_table(harmonize_conflicts(model))
-
-
-def fit_global(source: NDArray[np.uint8], reference: NDArray[np.uint8]) -> ToneGlobalModel:
-    """Global component: Oklab chroma transfer and quantile-matched tone curve."""
-    colour = fit_transfer(source, reference, method="oklab")
-    assert isinstance(colour, OklabTransferModel)
-    tone_x, tone_y = fit_tone_curve(
-        analysis_oklab(source)[0][:, 0], analysis_oklab(reference)[0][:, 0]
-    )
-    return ToneGlobalModel(colour=colour, tone_x=tone_x, tone_y=tone_y)
 
 
 def harmonize_conflicts(model: ZoneTransferModel, max_rounds: int = 4) -> CorrespondenceTable:

@@ -116,14 +116,15 @@ def targets_text(link: Link) -> str:
 
 
 def source_tooltip(zone: Zone, link: Link) -> str:
-    lines = [
-        f"S{zone.id} — {pct(zone.area)} de l'image",
-        f"Cible : {targets_text(link)}",
-        f"Réglée {ORIGIN_WORDS[link.origin]}",
-    ]
+    lines = [f"S{zone.id} — {pct(zone.area)} de l'image"]
+    if link.follow:
+        lines.append(f"Suit le Rendu (proche de : {targets_text(link)})")
+    else:
+        lines.append(f"Cible : {targets_text(link)}")
+    lines.append(f"Réglée {ORIGIN_WORDS[link.origin]}")
     if link.locked:
         lines.append("Verrouillée : cette zone n'est pas modifiée")
-    elif link.strength < 1.0:
+    elif link.strength != 1.0:
         lines.append(f"Force : {pct(link.strength)}")
     intent = describe_intent(link.intent)
     if intent:
@@ -134,7 +135,10 @@ def source_tooltip(zone: Zone, link: Link) -> str:
     if link.rationale:
         lines.append(f"Note : {link.rationale}")
     lines.append("")
-    lines.append("Glisse vers une zone de droite pour changer sa cible (Maj : en ajouter une).")
+    lines.append(
+        "Glisse vers une zone de droite pour lui donner cette cible au lieu du Rendu"
+        " (Maj : en ajouter une)."
+    )
     lines.append("Clic : régler · Clic droit : plus d'options")
     return "\n".join(lines)
 

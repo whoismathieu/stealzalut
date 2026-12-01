@@ -8,7 +8,8 @@ Usage: python -m stealzalut.devtools.smoke_gui SOURCE REFERENCE OUT_FOLDER [METH
 
 METHOD is ``look`` (default) or ``zones``; with ``zones`` the first source
 zone is selected and the zone inspector is also written whole, as
-``zone_inspector.png``.
+``zone_inspector.png``.  What the « Auto » button would propose is printed
+and its dialog written as ``auto_dialog.png``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pathlib import Path
 from stealzalut.config import load_settings
 from stealzalut.gui.main_window import MainWindow
 from stealzalut.gui.theming import DEFAULT_THEME, apply_theme
+from stealzalut.gui.widgets.auto_dialog import AutoDialog
 from stealzalut.main import create_application
 
 #: Width the controls row must fit in.
@@ -70,6 +72,17 @@ def main(argv: list[str]) -> int:
     if method == "zones":
         # The inspector scrolls inside a short panel: grab it whole as well
         window._inspector.grab().save(str(out / "zone_inspector.png"))
+    report = window._auto_report()
+    if report is not None:
+        # What the « Auto » button would propose, and its dialog
+        print(f"auto: structure {report.structure:.2f}, move p95 {report.move:.3f}")
+        for suggestion in report.suggestions:
+            print(f"auto: {suggestion.key} = {suggestion.value} | {suggestion.reason}")
+        for note in report.notes:
+            print(f"auto note: {note}")
+        dialog = AutoDialog(report, window)
+        dialog.adjustSize()
+        dialog.grab().save(str(out / "auto_dialog.png"))
     window.stop_workers()
     return 0 if preview is not None else 1
 

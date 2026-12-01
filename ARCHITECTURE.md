@@ -49,6 +49,7 @@ src/stealzalut/
 │   ├── zone_transfer.py        # "zones" engine, soft Mahalanobis blend, per-zone retouch, Bhattacharyya conflicts
 │   ├── ambiance.py             # "ambiance" engine (tint curve along L for monochrome references)
 │   ├── grading.py              # GradingParams, masks (neutrals/skin/vivid), unified build_grid
+│   ├── auto.py                 # « Auto… »: measured corrections (Fidélité, luminance, skin, Ambiance), never applied
 │   ├── regularize.py           # Separable 3D Gaussian blur (smooth_field), fold measure (fold_fraction)
 │   ├── finishing.py            # Finishing: 3 Bernstein wheels, PCHIP curve, 8 HSL bands, sat/vibrance
 │   ├── lut_engine.py           # Neutral grid [0,1]^3 (R fastest, G, B slowest), VALID_LUT_SIZES={17,33,64}
@@ -71,7 +72,7 @@ src/stealzalut/
 │   ├── styles/theme.qss        # The one stylesheet, written with @tokens (font sizes in px)
 │   ├── styles/themes/*.json    # One palette per theme: graphite (default), noir, darkroom
 │   └── widgets/                # image_drop_zone, preview_panel, correspondence_view, zone_inspector,
-│                               # adjustments_panel, finishing_panel, paste_recipe_dialog,
+│                               # adjustments_panel, finishing_panel, paste_recipe_dialog, auto_dialog,
 │                               # image_view (zoom and pan), responsive (wrapping toolbars, folding sections)
 ├── utils/
 │   ├── image_io.py             # WideImage, native ICC decoding, neutral RAW/DNG development (rawpy), HEIC
@@ -79,7 +80,7 @@ src/stealzalut/
 │   └── paths.py                # Path resolution compatible with PyInstaller (sys._MEIPASS)
 └── devtools/
     ├── ground_truth.py         # Known-truth bench in Display P3 (not imported by the application)
-    └── smoke_gui.py            # Captures the real window on one pair, in "look" or "zones" mode (visual check)
+    └── smoke_gui.py            # Captures the real window on one pair, in "look" or "zones" mode, and the Auto dialog
 ```
 
 ---
@@ -220,6 +221,18 @@ Designed to reproduce the behaviour of an analog print without tonal inversions 
   - The discrete levels of `Intent` (`-large` … `+large`, recipes written before the sliders) keep their exact effect and add up with the retouch; the inspector shows them on the sliders (`retouch_from_intent`) and replaces a level when its slider is moved.
 - **Conflicts.** `find_conflicts` reports pairs of zones whose Bhattacharyya coefficient exceeds 0.3 and whose displacements differ by more than 0.05. `harmonize_conflicts` merges the targets of conflicting `"auto"` links when the pair is loaded.
 
+### 4.3. « Auto… » (`core/auto.py`, `gui/widgets/auto_dialog.py`)
+
+`suggest(source, reference, model, params, locality, method)` changes nothing: it returns an `AutoReport` with `Suggestion`s (key, value, French title and reason, `confident` = offered ticked) and notes on what was checked and found fine. Measurements are made on the analysis copies (256 px, unclipped Oklab), with `displacement = adjust_displacement(lab, model.apply_lab(lab), params)`, so the sliders count (a mix at 0 moves nothing).
+
+1. **Same scene.** Lightness gradients sampled on a 48×48 grid of each picture, standardised, correlated. ≥ 0.6 (`SAME_SCENE_STRUCTURE`) = the reference is a grade of the source: no Fidélité is proposed. Bench: same scene 0.95 or more, other scenes −0.09 to 0.22.
+2. **Fidélité.** `move_size` = 95th percentile of `‖Δ‖`. When it exceeds `PLAUSIBLE_MOVE = 0.18` at the current locality, the lowest locality of a 0.05 ladder that brings it under is proposed (100 % if none does). The threshold is what a grade does: the 8 grades of the bench reach 0.177 on the tuning lot.
+3. **Intensité luminance.** Shares of pixels at `L ≥ 0.99` and `L ≤ 0.02` after the look, minus the larger of the source's and the reference's own shares (crushed blacks the reference shows are the look). Above 1 % (`CLIP_SHARE`), the strength is lowered by steps of 0.05 until it is under, not below 0.4. Clipping is measured on Oklab lightness only; channel clipping of saturated colours is left to the gamut compression.
+4. **Protection peau.** Share of source pixels with `skin_mask ≥ 0.5` over 5 % and a mean chroma move of those pixels over 0.02 → 70 %, unticked.
+5. **Ambiance.** `colour_stats(reference).is_monochrome` → offered, unticked.
+
+The window takes the cached model (`model.look` under the zones), prepared with the user's separation and vivid protection; the dialog applies the ticked corrections as one `EditState` pushed to the history (Ctrl+Z undoes them together). A switch to Ambiance goes through the method combo first, as an Ambiance recipe does.
+
 ---
 
 ## 5. Offline AI Bridge & `.szl` Format (v2)
@@ -258,6 +271,8 @@ Measured on 25 neutral photographs, 33³ LUT in Display P3. Each cell gives the 
 | **Other content** (`Q ≠ P`), locality 100 % | **1.45 – 1.60** | — | — | The soft limit (`with_locality`) divides the over-transfer of the subject by 3 to 4, with no computing cost and no fold. |
 
 **Zones on the Rendu.** Measured on the 25 pictures of `benchmark_photos_source`, before and after building the zones on the Rendu (1 791 cases): `zones`, same content, went from 0.12 / 0.08 (tuning / control; worst 0.75 / 0.50) to 0.07 / 0.06 (worst 0.39 / 0.44), the numbers of `look` to the hundredth; other content, from 4.11 / 6.28 to 4.13 / 6.28. `look` and `oklab` did not move. The bench measures automatic zones only: what a zone dosed or retargeted by hand gives is not measured.
+
+**Threshold of « Auto… ».** Measured on the 25 pictures of `benchmark_photos_source` (597 cases, same grades and pairs as the bench, 33³ in Display P3, localities 0 to 100 % by 10 %). The grade itself moves the 95th percentile of the source's colours by 0.069 (median) to 0.177 (largest, tuning lot); the Rendu fitted on a same-scene reference moves it by 0.067 to 0.177. With the threshold at 0.18, no same-scene case (tuning or control) is flagged, and on other scenes the proposed Fidélité (median 20 % / 50 %) lowers the residual from 4.13 / 6.28 (tuning / control, 0 %) to 3.16 / 3.89 (medians 2.41 / 3.60 → 2.08 / 2.48). Fidélité at 100 % for every other scene would give 1.43 / 1.59, with a much weaker look: a lower threshold scores better on this bench only because its grades are mild (mean move 0.056), and the bench does not measure taste. On the user's pair (`IMG_6295.DNG` and a Tokyo night street), the Rendu moves 95 % of the colours by less than 0.104: no Fidélité is proposed. The luminance and skin thresholds are not measured on the bench (it has no clipping grade and no portraits).
 
 **Classic methods, removed.** The seven methods of the `color-matcher` library were measured once more before being removed, on the 25 pictures of `benchmark_photos_source` (control lot, 12 pictures, 2 850 cases; the tuning lot was not kept). Same content, mean / worst residual: `look` 0.06 / 0.44, `zones` 0.08 / 0.50, `oklab` 0.18 / 0.93, `hm` 0.20 / 1.15, `hm-mkl-hm` and `hm-mvgd-hm` 0.28 / 3.37, `mkl`, `mvgd` and `default` 0.37 / 3.40 (the last three gave identical numbers). `reinhard` overflowed to NaN on these pictures. Other content, every method stayed between 5.8 and 6.4. `oklab` stays in the code (`FIT_METHODS`): it is the global part of `zones` and `ambiance` and the baseline of the bench, but it is not offered in the window.
 

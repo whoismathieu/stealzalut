@@ -1194,3 +1194,106 @@ class TestCubeSpace:
             assert not np.allclose(np.array(rows), srgb_grid, atol=1e-3)  # really another grid
         finally:
             window.stop_workers()
+
+
+class TestAutoButton:
+    """The « Auto » button proposes measured corrections, applied as one step."""
+
+    @staticmethod
+    def _pair(tmp_path: Path) -> tuple[Path, Path]:
+        """A muted street and an unrelated, strongly coloured scene."""
+        rng = np.random.default_rng(2)
+        street = np.repeat(np.repeat(rng.integers(40, 120, (12, 16, 1)), 8, 0), 8, 1)
+        street = np.concatenate([street, street * 0.95, street * 1.05], axis=2)
+        meadow = rng.choice(
+            np.array([(40, 200, 60), (230, 40, 200), (250, 230, 90)]), size=(12, 16)
+        )
+        meadow = np.repeat(np.repeat(meadow, 8, 0), 8, 1)
+        noisy = [
+            np.clip(img + rng.normal(0, 2, img.shape), 0, 255).astype(np.uint8)
+            for img in (street, meadow)
+        ]
+        return (
+            _write_rgb(tmp_path / "street.png", noisy[0]),
+            _write_rgb(tmp_path / "meadow.png", noisy[1]),
+        )
+
+    def test_button_shows_with_the_rendu_settings(
+        self, qapp: QApplication, default_settings: Settings
+    ) -> None:
+        window = MainWindow(settings=default_settings)
+        try:
+            for method in ("look", "zones"):
+                window._algo_combo.setCurrentIndex(window._algo_combo.findData(method))
+                assert not window._auto_btn.isHidden()
+            window._algo_combo.setCurrentIndex(window._algo_combo.findData("ambiance"))
+            assert window._auto_btn.isHidden()
+        finally:
+            window.stop_workers()
+
+    def test_without_a_preview_it_only_says_so(
+        self, qapp: QApplication, default_settings: Settings
+    ) -> None:
+        window = MainWindow(settings=default_settings)
+        try:
+            window._algo_combo.setCurrentIndex(window._algo_combo.findData("look"))
+            assert window._auto_report() is None
+            window._run_auto()
+            assert "aperçu" in window._status_bar.currentMessage()
+            assert not window._history.can_undo
+        finally:
+            window.stop_workers()
+
+    def test_corrections_apply_and_undo_together(
+        self, qapp: QApplication, default_settings: Settings, tmp_path: Path
+    ) -> None:
+        from stealzalut.core.auto import LOCALITY, LUMINANCE, Suggestion
+
+        window = _look_window(qapp, default_settings, *self._pair(tmp_path))
+        try:
+            report = window._auto_report()
+            assert report is not None and not report.same_scene
+            assert LOCALITY in {s.key for s in report.suggestions}
+            chosen = [
+                Suggestion(LOCALITY, 0.6, "Fidélité", "test"),
+                Suggestion(LUMINANCE, 0.8, "Intensité luminance", "test"),
+            ]
+            window._apply_auto(chosen)
+            state = window._history.current
+            assert state.locality == 0.6 and state.params.luminance_strength == 0.8
+            assert window._locality_slider.value() == 60
+            assert window._adjustments.params().luminance_strength == pytest.approx(0.8)
+            window.undo()
+            state = window._history.current
+            assert state.locality == 0.0 and state.params.luminance_strength == 1.0
+            assert not window._history.can_undo  # one single step
+        finally:
+            window.stop_workers()
+
+    def test_dialog_applies_only_what_is_ticked(
+        self, qapp: QApplication, default_settings: Settings, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from stealzalut.core.auto import LOCALITY
+        from stealzalut.gui.widgets.auto_dialog import AutoDialog
+
+        window = _look_window(qapp, default_settings, *self._pair(tmp_path))
+        try:
+            monkeypatch.setattr(AutoDialog, "exec", lambda self: QDialog.DialogCode.Rejected)
+            window._run_auto()
+            assert not window._history.can_undo  # cancelled: nothing applied
+
+            def untick_all_but_locality(dialog: AutoDialog) -> QDialog.DialogCode:
+                for suggestion in dialog.report.suggestions:
+                    dialog.set_checked(suggestion.key, suggestion.key == LOCALITY)
+                return QDialog.DialogCode.Accepted
+
+            monkeypatch.setattr(AutoDialog, "exec", untick_all_but_locality)
+            window._run_auto()
+            state = window._history.current
+            assert state.locality > 0.0
+            assert state.params.luminance_strength == 1.0
+            assert window._current_method == "look"
+        finally:
+            window.stop_workers()

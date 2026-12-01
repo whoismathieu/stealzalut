@@ -57,6 +57,12 @@ from PySide6.QtWidgets import (
 
 from stealzalut.config import Settings
 from stealzalut.core.ai_pack import build_prompt, write_pack, zone_measures
+from stealzalut.core.auto import AMBIANCE as AUTO_AMBIANCE
+from stealzalut.core.auto import LOCALITY as AUTO_LOCALITY
+from stealzalut.core.auto import LUMINANCE as AUTO_LUMINANCE
+from stealzalut.core.auto import SKIN as AUTO_SKIN
+from stealzalut.core.auto import AutoReport, Suggestion
+from stealzalut.core.auto import suggest as suggest_corrections
 from stealzalut.core.color_transfer import METHOD_LABELS, TransferModel
 from stealzalut.core.correspondence import CorrespondenceTable, Link
 from stealzalut.core.grading import GridResult, build_grid
@@ -108,6 +114,7 @@ from stealzalut.gui.history import EditState, History
 from stealzalut.gui.preferences import IMAGE_BACKDROP, THEME, Preferences
 from stealzalut.gui.theming import DEFAULT_THEME, apply_theme, available_themes
 from stealzalut.gui.widgets.adjustments_panel import AdjustmentsPanel
+from stealzalut.gui.widgets.auto_dialog import AutoDialog
 from stealzalut.gui.widgets.correspondence_view import SOURCE, CorrespondenceView
 from stealzalut.gui.widgets.finishing_panel import FinishingPanel
 from stealzalut.gui.widgets.image_drop_zone import ImageDropZone
@@ -519,6 +526,18 @@ class MainWindow(QMainWindow):
         self._locality_value.setMinimumWidth(40)
         look_layout.addWidget(self._locality_value)
         self._refresh_locality_label()
+
+        # Corrections the pair asks for, measured, each accepted by hand
+        self._auto_btn = QPushButton("Auto…")
+        self._auto_btn.setObjectName("autoButton")
+        self._auto_btn.setToolTip(
+            "Analyse la paire et propose des corrections justifiées, chacune avec sa raison :\n"
+            "Fidélité quand le rendu copie le sujet de la référence, intensité luminance\n"
+            "quand il écrête, protection de la peau, mode Ambiance pour une référence\n"
+            "d'une seule couleur. Rien ne s'applique sans ton accord."
+        )
+        self._auto_btn.clicked.connect(self._run_auto)
+        look_layout.addWidget(self._auto_btn)
 
         # What the look method reads in the reference (hidden for other methods).
         # The menu is popped up by hand, like the import menu (Qt font warning).
@@ -1691,6 +1710,62 @@ class MainWindow(QMainWindow):
             self._edit_timer.start()
         self._update_undo_buttons()
 
+    # ── Auto: corrections measured on the pair ────────────────────────────
+
+    def _auto_report(self) -> AutoReport | None:
+        """Corrections for the current pair and settings, or ``None`` before a preview."""
+        source, reference = self._source_zone.image_rgb, self._reference_zone.image_rgb
+        if source is None or reference is None:
+            return None
+        raw = self._cached_model(source, reference, self._method_key())
+        look = raw.look if isinstance(raw, ZoneTransferModel) else raw
+        if not isinstance(look, LookTransferModel):
+            return None
+        state = self._history.current
+        prepared = _prepare_model(state.tau, state.separation, state.protect_vivid, 0.0, look)
+        assert isinstance(prepared, LookTransferModel)
+        return suggest_corrections(
+            source,
+            reference,
+            prepared,
+            self._adjustments.params(),
+            state.locality,
+            self._current_method,
+        )
+
+    def _run_auto(self) -> None:
+        report = self._auto_report()
+        if report is None:
+            self._status_bar.showMessage("Auto : attends que l'aperçu soit prêt.")
+            return
+        dialog = AutoDialog(report, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._apply_auto(dialog.chosen())
+
+    def _apply_auto(self, chosen: list[Suggestion]) -> None:
+        """Apply the corrections the user kept, as one undo step."""
+        if not chosen:
+            return
+        values = {suggestion.key: suggestion.value for suggestion in chosen}
+        if AUTO_AMBIANCE in values:
+            self._algo_combo.setCurrentIndex(self._algo_combo.findData("ambiance"))
+            if self._current_method != "ambiance":  # switch refused (hand-edited links)
+                return
+        state = self._history.current
+        params = state.params
+        if AUTO_LUMINANCE in values:
+            params = replace(params, luminance_strength=values[AUTO_LUMINANCE])
+        if AUTO_SKIN in values:
+            params = replace(params, skin_protection=values[AUTO_SKIN])
+        new_state = replace(
+            state, params=params, locality=values.get(AUTO_LOCALITY, state.locality)
+        )
+        if self._history.push(new_state):
+            self._restore(new_state)
+        titles = ", ".join(suggestion.title for suggestion in chosen)
+        self._status_note = f"Auto appliqué : {titles} (Ctrl+Z pour revenir)."
+        self._status_bar.showMessage(self._status_note)
+
     def undo(self) -> None:
         """Undo the last correspondence or slider change."""
         state = self._history.undo()
@@ -1964,6 +2039,7 @@ class MainWindow(QMainWindow):
             self._locality_label,
             self._locality_slider,
             self._locality_value,
+            self._auto_btn,
             self._focus_btn,
         ):
             widget.setVisible(on_look)

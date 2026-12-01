@@ -38,7 +38,7 @@ src/stealzalut/
 ├── gui/       PySide6 widgets, undo history, themes, preferences.
 ├── utils/     image reading (WideImage, RAW/DNG development, Adobe .dcp profiles), paths.
 └── devtools/  smoke_gui (drives the real window), ground_truth (bench).
-tests/         one file per module, 748 tests, about 90 s.
+tests/         one file per module, 767 tests, about 90 to 150 s.
 ```
 
 Pipeline: file → `utils/image_io.load_image_rgb` → `WideImage` (sRGB array + unclipped Oklab analysis copy + native wide-gamut pixels) → engine in unclipped **Oklab** → `core/grading.build_grid` (the single baking path) → `.cube` in sRGB, Display P3, Adobe RGB or Rec.709.
@@ -54,6 +54,7 @@ Open only the listed section or file.
 | The « Rendu » engine (`look`) | `ARCHITECTURE.md` §4.1 | `core/look.py` |
 | The « Zones » engine | `ARCHITECTURE.md` §4.2 | `core/palette.py`, `core/matching.py`, `core/zone_transfer.py` |
 | Recipes `.szl`, packs for an external AI | `ARCHITECTURE.md` §5 | `core/recipe.py`, `core/ai_pack.py`, `core/look_pack.py` |
+| The « Auto… » button | `ARCHITECTURE.md` §4.3 | `core/auto.py`, `gui/widgets/auto_dialog.py` |
 | Bench, measured findings, oracles | `ARCHITECTURE.md` §6 | `devtools/ground_truth.py`, `tests/test_look.py` |
 | Any change to the window | `ARCHITECTURE.md` §7 (pitfalls 3, 7 to 12) | `gui/main_window.py`, `gui/widgets/` |
 | Themes, colours of the interface | `ARCHITECTURE.md` §7 pitfall 9 | `gui/theming.py`, `gui/styles/theme.qss`, `gui/styles/themes/*.json` |
@@ -72,23 +73,23 @@ Open only the listed section or file.
 - `WideImage` loses `analysis_lab` on slicing or resizing: pass the object itself to the engine.
 - A `MainWindow` built without `preferences` keeps choices in memory: tests never touch the user's settings.
 
-## 6. State of the project (2026-11-29)
+## 6. State of the project (2026-12-01)
 
 Done, most recent first (item 1 is not pushed yet):
 
-1. Zones built on the Rendu: every automatic zone follows the Rendu (`Link.follow`), so automatic zones are the Rendu exactly; each zone's Force doses it from 0 to 150 %, lightness always on the Rendu's tone curve; a zone dragged to a reference zone goes to it instead. Séparation, Fidélité and Référence ▾ act under the zones; a refit for another focus keeps the user's table. Bench: zones same content 0.12 / 0.08 → 0.07 / 0.06 (`ARCHITECTURE.md` §6).
-2. The seven `color-matcher` methods and the `oklab` entry are gone from the method menu, which now offers Rendu, Zones and Ambiance; `color-matcher` is no longer a dependency.
-3. Images dragged from a browser or pasted (Ctrl+V, right-click menu).
-4. DNG developed with Adobe's own « Adobe Standard » `.dcp` profile found on the machine; white level no longer rescaled. Measured on two iPhone 15 Pro Max ProRAW files against Lightroom Classic: RMS ΔE Oklab 0.016, saturation within 4 % on the file that has a plain export. The user confirmed the `.cube` result in Lightroom.
-5. The banner of a RAW source lists the values to enter in Camera Raw's « Créer un profil » window.
-6. Themes as JSON palettes (Graphite default, Noir, Darkroom), « Apparence » menu, six Lightroom greys behind the images, French labels.
-7. Toolbars that wrap, zoom and pan on images, foldable sections.
+1. « Auto… » button (Rendu and Zones, `core/auto.py`): proposes, with a reason each and as one undo step, the lowest Fidélité that brings the 95th percentile of moves under 0.18 (skipped on a same-scene reference), a lower luminance strength against clipping the reference does not show, skin protection (unticked) and Ambiance for a single-colour reference (unticked). Threshold measured on the bench (`ARCHITECTURE.md` §4.3, §6).
+2. Zones built on the Rendu: every automatic zone follows the Rendu (`Link.follow`), so automatic zones are the Rendu exactly; each zone's Force doses it from 0 to 150 %, lightness always on the Rendu's tone curve; a zone dragged to a reference zone goes to it instead. Séparation, Fidélité and Référence ▾ act under the zones; a refit for another focus keeps the user's table. Bench: zones same content 0.12 / 0.08 → 0.07 / 0.06 (`ARCHITECTURE.md` §6).
+3. The seven `color-matcher` methods and the `oklab` entry are gone from the method menu, which now offers Rendu, Zones and Ambiance; `color-matcher` is no longer a dependency.
+4. Images dragged from a browser or pasted (Ctrl+V, right-click menu).
+5. DNG developed with Adobe's own « Adobe Standard » `.dcp` profile found on the machine; white level no longer rescaled. Measured on two iPhone 15 Pro Max ProRAW files against Lightroom Classic: RMS ΔE Oklab 0.016, saturation within 4 % on the file that has a plain export. The user confirmed the `.cube` result in Lightroom.
+6. The banner of a RAW source lists the values to enter in Camera Raw's « Créer un profil » window.
+7. Themes as JSON palettes (Graphite default, Noir, Darkroom), « Apparence » menu, six Lightroom greys behind the images, French labels.
+8. Toolbars that wrap, zoom and pan on images, foldable sections.
 
 Agreed next, in this order (the user always works with a reference photo):
 
-1. A manual « Auto » button that tries Rendu, Zones and Ambiance, scores clipping, banding of the grid and shift of the median lightness, and proposes the adjustments.
-2. Zone matching by meaning, without a network first: position in the frame, texture, skin, light sources added to the Sinkhorn cost; measured before and after. A segmentation model in ONNX only if this plateaus, and only after the user agrees to add `onnxruntime`.
-3. Later: film looks (CineStill 800T and others).
+1. Zone matching by meaning, without a network first: position in the frame, texture, skin, light sources added to the Sinkhorn cost; measured before and after. A segmentation model in ONNX only if this plateaus, and only after the user agrees to add `onnxruntime`.
+2. Later: film looks (CineStill 800T and others).
 
 Test pictures given by the user, each folder with a `manifest.json` (category, ICC profile, title naming the film stock): `C:\Users\mathi\Pictures\test_images\benchmark_photos_source` (25 already-graded JPEGs: night city, street at dusk, landscape) and `C:\Users\mathi\Pictures\test_images\benchmark_photos_analog` (30 film scans: night, CineStill 800T, saturated landscape). In the analog folder, n° 06 is an oil painting (leave it out), n° 04 and 20 are CineStill 400D, n° 17 is Kodak Vision3 500T with its anti-halation layer (the same emulsion as CineStill 800T, without the red halo).
 
@@ -96,6 +97,7 @@ Known limits, not started:
 
 - A zones recipe (`.szl`) does not save the Rendu settings under the zones (separation, locality, focus); the look recipe does, for the Rendu method.
 - Zones dosed or retargeted by hand are tested, not measured on the bench.
+- « Auto… »: only the Fidélité threshold is measured on the bench; the clipping (1 %) and skin (5 %, 0.02) thresholds are not, and the skin window also catches wood, sand and orange lamps (7.3 % of the user's Tokyo night pair).
 - Only one camera measured. RAW files that are not DNG, and cameras without an installed Adobe profile, use the fallback development (`rendering = "neutral-raw"`), less exact.
 - A 12 MP DNG takes about 6.5 s to load with the profile (3 s without).
 - No light theme: `CorrespondenceView`, the colour wheels and the tone curve paint with hard-coded dark colours.

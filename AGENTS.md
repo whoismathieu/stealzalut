@@ -88,8 +88,9 @@ Done, most recent first (all pushed):
 
 Agreed next, in this order (the user always works with a reference photo):
 
-1. Zone matching by meaning, without a network first: position in the frame, texture, skin, light sources added to the Sinkhorn cost; measured before and after. A segmentation model in ONNX only if this plateaus, and only after the user agrees to add `onnxruntime`.
-2. Later: film looks (CineStill 800T and others).
+1. Film looks (CineStill 800T and others).
+
+Tried and not kept (2026-12-01): zone matching by meaning, first with hand-made cues, then with SAM 3 in ONNX on the GPU. Small gain on the bench, one picture changed out of 8 different-scene pairs, for 4 GB of dependencies; numbers in `ARCHITECTURE.md` §6. The model stays in `D:\models\sam3` and a copy of the attempt in `D:\models\sam3\stealzalut_attempt`. Unmeasured leads, if it is ever reopened: real skin for « Auto… », automatic « Référence ▾ » weighting, zone names.
 
 Test pictures given by the user, each folder with a `manifest.json` (category, ICC profile, title naming the film stock): `C:\Users\mathi\Pictures\test_images\benchmark_photos_source` (25 already-graded JPEGs: night city, street at dusk, landscape) and `C:\Users\mathi\Pictures\test_images\benchmark_photos_analog` (30 film scans: night, CineStill 800T, saturated landscape). In the analog folder, n° 06 is an oil painting (leave it out), n° 04 and 20 are CineStill 400D, n° 17 is Kodak Vision3 500T with its anti-halation layer (the same emulsion as CineStill 800T, without the red halo).
 

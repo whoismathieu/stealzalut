@@ -228,8 +228,9 @@ class TestMainWindow:
     def test_initial_controls_state(self, qapp: QApplication, default_settings: Settings) -> None:
         window = MainWindow(settings=default_settings)
 
-        # Export button disabled initially
+        # Export buttons disabled initially
         assert window._export_btn.isEnabled() is False
+        assert window._export_profile_btn.isEnabled() is False
 
         # Size combo box populated and default selected
         assert window._size_combo.count() == 3
@@ -260,8 +261,14 @@ class TestMainWindow:
             # Load reference
             window._reference_zone.load_from_path(sample_image_path)
             assert window._export_btn.isEnabled() is True
+            assert window._export_profile_btn.isEnabled() is True
         finally:
             window.stop_workers()
+
+    def test_profile_export_message_says_where_the_profile_goes(self, tmp_path: Path) -> None:
+        text = MainWindow._profile_export_message(tmp_path / "Nuit.xmp")
+        assert "Nuit" in text
+        assert "CameraRaw" in text and "Settings" in text
 
     def test_clear_all_resets_state(
         self,

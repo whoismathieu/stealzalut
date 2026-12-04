@@ -11,6 +11,7 @@ which ensures all queued signals are processed.
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -20,9 +21,11 @@ import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
+from stealzalut.core.camera_raw_profile import TABLE_SIZE, table_grid, unpack_table
 from stealzalut.core.color_transfer import ColorTransferEngine
 from stealzalut.core.lut_apply import apply_lut
 from stealzalut.core.lut_engine import generate_neutral_grid
+from stealzalut.core.rgb_spaces import DISPLAY_P3
 from stealzalut.workers.export_worker import ExportWorker
 from stealzalut.workers.transfer_worker import TransferWorker
 
@@ -238,6 +241,36 @@ class TestExportWorker:
         content = result_path.read_text(encoding="utf-8")
         assert "LUT_3D_SIZE 17" in content
         assert 'TITLE "StealZaLut"' in content
+
+    def test_creates_camera_raw_profile_for_xmp_path(
+        self,
+        qapp: QApplication,
+        source_image: np.ndarray,
+        reference_image: np.ndarray,
+        tmp_path: Path,
+    ) -> None:
+        """An .xmp path gives a Camera Raw profile, baked at 32 points whatever the size."""
+        results: list[str] = []
+        errors: list[str] = []
+        worker = ExportWorker(
+            source_rgb=source_image,
+            reference_rgb=reference_image,
+            lut_size=17,
+            output_path=tmp_path / "look.xmp",
+            title="look",
+            space=DISPLAY_P3,
+        )
+        worker.result_ready.connect(results.append)
+        worker.error.connect(errors.append)
+
+        _run_worker_with_event_loop(worker)
+
+        assert errors == []
+        text = Path(results[0]).read_text(encoding="utf-8")
+        packed = re.search(r'crs:Table_[0-9A-F]+="([^"]*)"', text).group(1)  # type: ignore[union-attr]
+        grid, encoding = table_grid(unpack_table(packed))
+        assert grid.shape == (TABLE_SIZE**3, 3)
+        assert encoding.primaries == 3
 
     def test_emits_progress_reaching_100(
         self,

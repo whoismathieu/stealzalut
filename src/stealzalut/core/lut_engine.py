@@ -19,6 +19,9 @@ from numpy.typing import NDArray
 
 # Resolutions supported by the application.
 VALID_LUT_SIZES: frozenset[int] = frozenset({17, 33, 64})
+#: Sizes a grid can be baked at: the ``.cube`` sizes, and 32 for a Camera Raw
+#: profile's table (the most Camera Raw keeps).
+GRID_SIZES: frozenset[int] = VALID_LUT_SIZES | {32}
 
 
 def generate_neutral_grid(size: int) -> NDArray[np.float64]:
@@ -35,7 +38,7 @@ def generate_neutral_grid(size: int) -> NDArray[np.float64]:
         Flat grid of shape ``(size³, 3)`` with values in [0.0, 1.0].
 
     Raises:
-        ValueError: If *size* is not in :data:`VALID_LUT_SIZES`.
+        ValueError: If *size* is not in :data:`GRID_SIZES`.
 
     Examples:
         >>> grid = generate_neutral_grid(17)
@@ -46,9 +49,9 @@ def generate_neutral_grid(size: int) -> NDArray[np.float64]:
         >>> grid[-1]      # Last entry:  R=1, G=1, B=1  (white)
         array([1., 1., 1.])
     """
-    if size not in VALID_LUT_SIZES:
+    if size not in GRID_SIZES:
         raise ValueError(
-            f"LUT size must be one of {sorted(VALID_LUT_SIZES)}, got {size}"
+            f"LUT size must be one of {sorted(GRID_SIZES)}, got {size}"
         )
 
     axis = np.linspace(0.0, 1.0, size, dtype=np.float64)

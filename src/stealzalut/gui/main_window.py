@@ -63,6 +63,7 @@ from stealzalut.core.auto import LUMINANCE as AUTO_LUMINANCE
 from stealzalut.core.auto import SKIN as AUTO_SKIN
 from stealzalut.core.auto import AutoReport, Suggestion
 from stealzalut.core.auto import suggest as suggest_corrections
+from stealzalut.core.camera_raw_profile import PROFILE_SPACES, camera_raw_settings_dir
 from stealzalut.core.color_transfer import METHOD_LABELS, TransferModel
 from stealzalut.core.correspondence import CorrespondenceTable, Link
 from stealzalut.core.grading import GridResult, build_grid
@@ -237,6 +238,11 @@ def camera_raw_profile_settings(space: RGBSpace, wide_source: bool = False) -> s
         text += (
             " Pour garder les couleurs vives de cette source, choisis plutôt "
             "<b>Display P3</b> dans « Espace du .cube » ici, et le même espace dans Camera Raw."
+        )
+    if space.key in PROFILE_SPACES:
+        text += (
+            " Plus direct : le bouton <b>Profil…</b> écrit ce même profil sans "
+            "passer par cette fenêtre."
         )
     return text
 
@@ -632,6 +638,15 @@ class MainWindow(QMainWindow):
         self._export_btn.setToolTip("Exporter le fichier 3D LUT (.cube)")
         actions_layout.addWidget(self._export_btn)
 
+        self._export_profile_btn = QPushButton("Profil…")
+        self._export_profile_btn.setObjectName("exportProfileButton")
+        self._export_profile_btn.setEnabled(False)
+        self._export_profile_btn.setToolTip(
+            "Enregistrer ce rendu comme profil Lightroom / Camera Raw (.xmp),\n"
+            "sans passer par la fenêtre « Créer un profil » de Camera Raw."
+        )
+        actions_layout.addWidget(self._export_profile_btn)
+
         self._export_image_btn = QPushButton("Exporter l'image…")
         self._export_image_btn.setObjectName("exportImageButton")
         self._export_image_btn.setEnabled(False)
@@ -891,6 +906,7 @@ class MainWindow(QMainWindow):
 
         # Buttons
         self._export_btn.clicked.connect(self._on_export_clicked)
+        self._export_profile_btn.clicked.connect(self._on_export_profile_clicked)
         self._export_image_btn.clicked.connect(self._on_export_image_clicked)
         self._source_zone.image_loaded.connect(self._update_source_hint)
         self._source_zone.image_cleared.connect(self._update_source_hint)
@@ -1025,6 +1041,33 @@ class MainWindow(QMainWindow):
         if not path:
             return
 
+        self._run_export(Path(path))
+
+    def _on_export_profile_clicked(self) -> None:
+        """Open a save dialog and export the look as a Camera Raw profile (.xmp)."""
+        if not self._source_zone.has_image or not self._reference_zone.has_image:
+            return
+        space = self._cube_space()
+        if space.key not in PROFILE_SPACES:
+            QMessageBox.information(
+                self,
+                "Profil Camera Raw",
+                f"Un profil ne peut pas encore être écrit en {space.label}. Choisis "
+                "<b>Display P3</b> (ou sRGB) dans « Espace du .cube », puis recommence.",
+            )
+            return
+        name = "StealZaLut"
+        if self._source_zone.image_path and self._reference_zone.image_path:
+            name = f"{self._source_zone.image_path.stem} x {self._reference_zone.image_path.stem}"
+        folder = camera_raw_settings_dir() or Path(self._settings.lut_output_dir)
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exporter le profil Camera Raw (.xmp)",
+            str(folder / f"{name}.xmp"),
+            "Profil Camera Raw (*.xmp)",
+        )
+        if not path:
+            return
         self._run_export(Path(path))
 
     def _on_export_image_clicked(self) -> None:
@@ -2204,6 +2247,7 @@ class MainWindow(QMainWindow):
 
         # Disable export during processing
         self._export_btn.setEnabled(False)
+        self._export_profile_btn.setEnabled(False)
         self._status_bar.showMessage(f"Exporting 3D LUT ({method}) to {output_path.name}…")
         self._set_progress(0)
 
@@ -2236,6 +2280,9 @@ class MainWindow(QMainWindow):
         space = self._exported_space
         self._status_bar.showMessage(f"Exporté ({space.label}) : {path.name}")
         logger.info("Exported to %s", path)
+        if path.suffix.lower() == ".xmp":
+            QMessageBox.information(self, "Export terminé", self._profile_export_message(path))
+            return
 
         msg = (
             f"<p>LUT 3D enregistrée :<br>{html.escape(str(path))}</p>"
@@ -2257,6 +2304,23 @@ class MainWindow(QMainWindow):
             "Export terminé",
             msg,
         )
+
+    @staticmethod
+    def _profile_export_message(path: Path) -> str:
+        """What to do with an exported profile: where it must be, how to apply it."""
+        settings = camera_raw_settings_dir()
+        msg = f"<p>Profil Camera Raw enregistré :<br>{html.escape(str(path))}</p>"
+        if settings is None or path.parent.resolve() != settings.resolve():
+            default = r"%APPDATA%\Adobe\CameraRaw\Settings"
+            where = html.escape(str(settings)) if settings else default
+            msg += f"<p>Copie-le dans <b>{where}</b> pour que Lightroom le trouve.</p>"
+        msg += (
+            "<p>Relance Lightroom Classic (ou rouvre Camera Raw) : le profil apparaît "
+            f"sous le nom <b>{html.escape(path.stem)}</b> dans le navigateur de profils. "
+            "Applique-le sur une photo réglée sur <b>Adobe Standard</b>, curseurs à zéro, "
+            "comme un profil créé depuis le .cube.</p>"
+        )
+        return msg
 
     def _on_export_finished(self) -> None:
         """Re-enable the export button when the worker finishes."""
@@ -2281,6 +2345,7 @@ class MainWindow(QMainWindow):
         not_exporting = self._export_worker is None or not self._export_worker.isRunning()
         is_enabled = both_loaded and not_exporting
         self._export_btn.setEnabled(is_enabled)
+        self._export_profile_btn.setEnabled(is_enabled)
         self._export_image_btn.setEnabled(both_loaded)
 
     def stop_workers(self, timeout_ms: int = 3000) -> None:

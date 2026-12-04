@@ -52,9 +52,10 @@ src/stealzalut/
 │   ├── auto.py                 # « Auto… »: measured corrections (Fidélité, luminance, skin, Ambiance), never applied
 │   ├── regularize.py           # Separable 3D Gaussian blur (smooth_field), fold measure (fold_fraction)
 │   ├── finishing.py            # Finishing: 3 Bernstein wheels, PCHIP curve, 8 HSL bands, sat/vibrance
-│   ├── lut_engine.py           # Neutral grid [0,1]^3 (R fastest, G, B slowest), VALID_LUT_SIZES={17,33,64}
+│   ├── lut_engine.py           # Neutral grid [0,1]^3 (R fastest, G, B slowest), VALID_LUT_SIZES={17,33,64}, GRID_SIZES adds 32
 │   ├── lut_apply.py            # Trilinear interpolation (apply_lut, apply_lut_colors, render_lut)
 │   ├── lut_export.py           # Reads and writes the standard Iridas .cube format
+│   ├── camera_raw_profile.py   # Camera Raw / Lightroom profile (.xmp) holding the grid as an RGB table
 │   ├── recipe.py               # Parser and serialiser of .szl v2 recipes (look, zones, ambiance)
 │   ├── look_pack.py            # AI pack of the "look" mode (with 3_current_render.jpg and the gap table)
 │   └── ai_pack.py              # AI pack of the "zones" mode (isolated zone plates and overviews)
@@ -140,7 +141,7 @@ src/stealzalut/
 
 ### 3.2. Unified baking chain (`core/grading.py:build_grid`)
 
-For a size `N` in {17, 33, 64} and a target `space: RGBSpace`, there is one sequence:
+For a size `N` in {17, 33, 64} (32 for a Camera Raw profile, §5.1) and a target `space: RGBSpace`, there is one sequence:
 
 1. **Input.** The neutral grid `[0, 1]³`, shape `(N³, 3)`, is converted to Oklab: `lab_in = space.to_oklab(grid)`.
 2. **Raw transfer.** `lab_raw = model.apply_lab(lab_in)`.
@@ -251,6 +252,21 @@ The window takes the cached model (`model.look` under the zones), prepared with 
   - The JSON example generated in `_PROMPT` (`example_recipe`) must always be checked by a unit test through `parse_recipe`.
 
 ---
+
+### 5.1. Camera Raw profiles (`core/camera_raw_profile.py`)
+
+« Profil… » writes what Camera Raw's « Créer un profil » window writes when given a `.cube`. The format was read from two profiles the user made with Camera Raw 18.7 from the same `.cube`, once declared sRGB and once Display P3. The two files differ in one byte of the table, the primaries code.
+
+- **File.** A `crs:PresetType="Look"` XMP. `crs:RGBTable` holds the MD5 of the table bytes. `crs:Table_<MD5>` holds the table as text: a `uint32` length, then a zlib stream (level 6), written as base 85 with the DNG SDK's alphabet, four bytes to five characters, least significant digit first.
+- **Table bytes.**
+  - Header: `uint32` 1, 1, 3, 32 (kind, version, dimensions, points per axis).
+  - Samples: 32³ samples of three `uint16`, red index slowest, blue fastest. Each is stored as the output minus the identity `round(i · 65535 / 31)`, modulo 2¹⁶.
+  - Tail: `uint32` primaries (0 sRGB, 3 Display P3), `uint32` curve (1, sRGB), `uint32` gamut (0, Écrêtage), then `float64` 0.0 and 2.0 (the 0–200 % amount slider).
+- **Size.** Camera Raw keeps 32 points per axis. It brought a 64-point `.cube` down to 32 by **tetrahedral** interpolation: 82.6 % of values exact, the rest within 2 / 65 535; trilinear interpolation is off by up to 2 525. So the profile is baked at 32 points directly by `build_grid` (`GRID_SIZES`), not resampled from the `.cube`.
+- **Check.** Rebuilt from their own decoded tables, both Adobe files come out **byte for byte identical**, text and attribute order included.
+- **Not known yet.** The codes for Adobe RGB (and its 2.2 curve), ProPhoto and Rec. 2020, so the button is offered for sRGB and Display P3 only. Where « Intensité de mappage de la tonalité » is stored, if anywhere: the two files were made with the same value. Lightroom has not yet been seen rendering a profile written by StealZaLut.
+
+The same files showed how presets carry masks (`crs:MaskGroupBasedCorrections`: colour and luminance ranges, AI masks such as Ciel by `MaskSubType` / `MaskSubCategoryID`). Nothing writes masks yet.
 
 ## 6. Known-Truth Bench & Measured Findings
 

@@ -1,4 +1,4 @@
-"""QThread worker for 3D LUT generation and .cube export.
+"""QThread worker for 3D LUT generation and .cube (or Camera Raw profile) export.
 
 Runs the full LUT pipeline in a background thread:
   1. Fit the transfer model on source/reference (image statistics, once),
@@ -6,7 +6,9 @@ Runs the full LUT pipeline in a background thread:
   2. Generate a neutral 3D grid at the requested resolution.
   3. Apply the model and the user's adjustments (strengths, protections,
      mix, smoothing) — the same code path as the preview.
-  4. Write the resulting grid to a ``.cube`` file on disk.
+  4. Write the resulting grid to a ``.cube`` file on disk, or, for an
+     ``.xmp`` output path, to a Camera Raw profile (grid baked at
+     :data:`~stealzalut.core.camera_raw_profile.TABLE_SIZE` points).
 
 Progress is reported granularly across all four phases via the
 ``progress`` signal so the UI can display a smooth progress bar.
@@ -23,6 +25,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PySide6.QtCore import QThread, Signal
 
+from stealzalut.core.camera_raw_profile import TABLE_SIZE, write_profile
 from stealzalut.core.color_transfer import ColorTransferEngine, TransferModel
 from stealzalut.core.finishing import Finishing
 from stealzalut.core.grading import GradingParams, build_grid
@@ -97,6 +100,9 @@ class ExportWorker(QThread):
     def run(self) -> None:
         """Execute the full LUT generation pipeline in the worker thread."""
         try:
+            profile = self._output_path.suffix.lower() == ".xmp"
+            if profile:
+                self._lut_size = TABLE_SIZE
             total_points = self._lut_size ** 3
             logger.info(
                 "ExportWorker started — LUT size %d (%d points), method: %s, output: %s",
@@ -136,6 +142,15 @@ class ExportWorker(QThread):
                 """Map write progress [0, 100] → [60, 100]."""
                 mapped = 60 + int(pct * 0.4)
                 self.progress.emit(min(mapped, 100))
+
+            if profile:
+                logger.debug("Phase 4/4: Writing Camera Raw profile…")
+                result_path = write_profile(
+                    self._output_path, self._title, baked_grid, self._space
+                )
+                self.progress.emit(100)
+                self.result_ready.emit(str(result_path))
+                return
 
             logger.debug("Phase 4/4: Writing .cube file…")
             result_path = write_cube_file(

@@ -39,6 +39,7 @@ To avoid the "monochrome filter" effect and the crushed highlights typical of gl
 - **Grid sizes**: 17³ (4 913 points), 33³ (35 937 points) or 64³ (262 144 points).
 - **Colour spaces of the `.cube`**: `sRGB`, `Display P3`, `Adobe RGB (1998)`, `Rec.709 (gamma 2.4)`. ProPhoto RGB is excluded from the export: its imaginary primaries give negative LMS cone responses at corners of the `[0, 1]³` cube, which folds lightness on the neutral grid alone.
 - **Preview faithful to the export**: the preview applies the 3D grid, computed in the chosen space, to the native pixels of the source picture by trilinear interpolation, and converts to sRGB for the screen only afterwards.
+- **Camera Raw profile export** (« Profil… »): writes the `.xmp` profile that Camera Raw's « Créer un profil » window would make from the `.cube`, without that window. The table is baked at 32 points (the most Camera Raw keeps), in sRGB or Display P3 (« Espace du .cube »). The save dialog opens on `%APPDATA%\Adobe\CameraRaw\Settings`, where Lightroom Classic finds it after a restart. Adobe RGB and Rec.709 are not offered yet.
 - **Full-size image export**: the graded source photograph can be exported directly as JPEG (quality 95), TIFF or PNG.
 
 ### Adjustment and finishing tools (Oklab / Oklch)
@@ -111,6 +112,8 @@ In Adobe Camera Raw and Lightroom:
 | Min / Niveau / Max | **0 / 100 / 200 %** | 100 % is the `.cube` as exported; Min and Max bound the profile's amount slider |
 
 Camera Raw offers sRGB, Display P3, Adobe RGB, ProPhoto RGB and Rec. 2020 there: a `.cube` exported in Rec.709 gamma 2.4 has no matching entry. For a RAW source, export in **Display P3**. The space is what the result depends on; the Gamut value is the one consistent with how the `.cube` is built, and has not been compared with the other one in Camera Raw.
+
+**Without that window:** « Profil… » writes the same file directly. Built from a 32-point grid it is byte for byte what Camera Raw writes from that grid (checked against two profiles Camera Raw 18.7 made, in sRGB and in Display P3); from a larger `.cube`, Camera Raw first brings it down to 32 points by tetrahedral interpolation, within 2 / 65 535.
 
 **Direct workflow (RAW in, `.cube` out):** drop the RAW/DNG as the source, export the `.cube` in **Display P3**, create the profile in Camera Raw with **Display P3** as the space of the colour table, and apply it on Adobe Standard with the sliders at zero.
 

@@ -38,7 +38,7 @@ src/stealzalut/
 ├── gui/       PySide6 widgets, undo history, themes, preferences.
 ├── utils/     image reading (WideImage, RAW/DNG development, Adobe .dcp profiles), paths.
 └── devtools/  smoke_gui (drives the real window), ground_truth (bench).
-tests/         one file per module, 792 tests, about 90 to 150 s.
+tests/         one file per module, 807 tests, about 90 to 150 s.
 ```
 
 Pipeline: file → `utils/image_io.load_image_rgb` → `WideImage` (sRGB array + unclipped Oklab analysis copy + native wide-gamut pixels) → engine in unclipped **Oklab** → `core/grading.build_grid` (the single baking path) → `.cube` in sRGB, Display P3, Adobe RGB or Rec.709.
@@ -56,6 +56,7 @@ Open only the listed section or file.
 | Recipes `.szl`, packs for an external AI | `ARCHITECTURE.md` §5 | `core/recipe.py`, `core/ai_pack.py`, `core/look_pack.py` |
 | Camera Raw profile export (`.xmp`), presets | `ARCHITECTURE.md` §5.1 | `core/camera_raw_profile.py` |
 | The « Auto… » button | `ARCHITECTURE.md` §4.3 | `core/auto.py`, `gui/widgets/auto_dialog.py` |
+| Halo (CineStill 800T halation around lights) | `ARCHITECTURE.md` §3.2 step 6, §6 « Halo » | `core/halation.py`, `core/finishing.py` |
 | Bench, measured findings, oracles | `ARCHITECTURE.md` §6 | `devtools/ground_truth.py`, `tests/test_look.py` |
 | Any change to the window | `ARCHITECTURE.md` §7 (pitfalls 3, 7 to 12) | `gui/main_window.py`, `gui/widgets/` |
 | Themes, colours of the interface | `ARCHITECTURE.md` §7 pitfall 9 | `gui/theming.py`, `gui/styles/theme.qss`, `gui/styles/themes/*.json` |
@@ -76,21 +77,24 @@ Open only the listed section or file.
 
 ## 6. State of the project (2026-12-04)
 
-Done, most recent first (all pushed):
+Done, most recent first (all pushed except item 1):
 
-1. « Profil… » writes the Lightroom / Camera Raw `.xmp` profile directly (sRGB or Display P3, 32-point table), byte for byte what Camera Raw writes; format read from the user's own profiles (`ARCHITECTURE.md` §5.1). The user tried an exported profile in Lightroom Classic and confirmed it works (by eye, not measured).
-2. « Auto… » button (Rendu and Zones, `core/auto.py`): proposes, with a reason each and as one undo step, the lowest Fidélité that brings the 95th percentile of moves under 0.18 (skipped on a same-scene reference), a lower luminance strength against clipping the reference does not show, skin protection (unticked) and Ambiance for a single-colour reference (unticked). Threshold measured on the bench (`ARCHITECTURE.md` §4.3, §6).
-3. Zones built on the Rendu: every automatic zone follows the Rendu (`Link.follow`), so automatic zones are the Rendu exactly; each zone's Force doses it from 0 to 150 %, lightness always on the Rendu's tone curve; a zone dragged to a reference zone goes to it instead. Séparation, Fidélité and Référence ▾ act under the zones; a refit for another focus keeps the user's table. Bench: zones same content 0.12 / 0.08 → 0.07 / 0.06 (`ARCHITECTURE.md` §6).
-4. The seven `color-matcher` methods and the `oklab` entry are gone from the method menu, which now offers Rendu, Zones and Ambiance; `color-matcher` is no longer a dependency.
-5. Images dragged from a browser or pasted (Ctrl+V, right-click menu).
-6. DNG developed with Adobe's own « Adobe Standard » `.dcp` profile found on the machine; white level no longer rescaled. Measured on two iPhone 15 Pro Max ProRAW files against Lightroom Classic: RMS ΔE Oklab 0.016, saturation within 4 % on the file that has a plain export. The user confirmed the `.cube` result in Lightroom.
-7. The banner of a RAW source lists the values to enter in Camera Raw's « Créer un profil » window.
-8. Themes as JSON palettes (Graphite default, Noir, Darkroom), « Apparence » menu, six Lightroom greys behind the images, French labels.
-9. Toolbars that wrap, zoom and pan on images, foldable sections.
+1. « Halo » slider in Finition (0 to 200 %): the orange-red CineStill 800T halation around lights, drawn on the preview and the exported image, never in the `.cube` or the profile (`core/halation.py`). Amount 100 % fitted on the ring profile measured around white lights on 476 CineStill 800T pictures (RMS 0.0023, `ARCHITECTURE.md` §6). The whole-picture effect on scenes full of lights is not compared with real film.
+2. « Profil… » writes the Lightroom / Camera Raw `.xmp` profile directly (sRGB or Display P3, 32-point table), byte for byte what Camera Raw writes; format read from the user's own profiles (`ARCHITECTURE.md` §5.1). The user tried an exported profile in Lightroom Classic and confirmed it works (by eye, not measured).
+3. « Auto… » button (Rendu and Zones, `core/auto.py`): proposes, with a reason each and as one undo step, the lowest Fidélité that brings the 95th percentile of moves under 0.18 (skipped on a same-scene reference), a lower luminance strength against clipping the reference does not show, skin protection (unticked) and Ambiance for a single-colour reference (unticked). Threshold measured on the bench (`ARCHITECTURE.md` §4.3, §6).
+4. Zones built on the Rendu: every automatic zone follows the Rendu (`Link.follow`), so automatic zones are the Rendu exactly; each zone's Force doses it from 0 to 150 %, lightness always on the Rendu's tone curve; a zone dragged to a reference zone goes to it instead. Séparation, Fidélité and Référence ▾ act under the zones; a refit for another focus keeps the user's table. Bench: zones same content 0.12 / 0.08 → 0.07 / 0.06 (`ARCHITECTURE.md` §6).
+5. The seven `color-matcher` methods and the `oklab` entry are gone from the method menu, which now offers Rendu, Zones and Ambiance; `color-matcher` is no longer a dependency.
+6. Images dragged from a browser or pasted (Ctrl+V, right-click menu).
+7. DNG developed with Adobe's own « Adobe Standard » `.dcp` profile found on the machine; white level no longer rescaled. Measured on two iPhone 15 Pro Max ProRAW files against Lightroom Classic: RMS ΔE Oklab 0.016, saturation within 4 % on the file that has a plain export. The user confirmed the `.cube` result in Lightroom.
+8. The banner of a RAW source lists the values to enter in Camera Raw's « Créer un profil » window.
+9. Themes as JSON palettes (Graphite default, Noir, Darkroom), « Apparence » menu, six Lightroom greys behind the images, French labels.
+10. Toolbars that wrap, zoom and pan on images, foldable sections.
 
 Agreed next, in this order (the user always works with a reference photo):
 
-1. Film looks (CineStill 800T and others).
+1. Film looks (CineStill 800T and others). The halo is done; next, film masks (Lightroom « Gamme de luminance / de couleurs », recomputed on each photo), after a chart of known colours tells in which space Lightroom notes sampled colours. No Lightroom AI masks.
+2. Over-saturation with daylight references: the Rendu carries the reference's saturation beyond the reference's own at equal lightness (measured on 300 pairs, by more than 20 % in 44 % of them); the daylight sky blue goes onto night lights. Pairs kept to fix it: `IMG_6295.DNG` + 26_03 cuernos, 04_01 downtown + 26_03 cuernos, 13_01 ten stamp mill + 27_03 morning snow.
+3. Later: « Auto… » could read the halo on the reference with the same ring measure.
 
 Tried and not kept (2026-12-01): zone matching by meaning, first with hand-made cues, then with SAM 3 in ONNX on the GPU. Small gain on the bench, one picture changed out of 8 different-scene pairs, for 4 GB of dependencies; numbers in `ARCHITECTURE.md` §6. The model stays in `D:\models\sam3` and a copy of the attempt in `D:\models\sam3\stealzalut_attempt`. Unmeasured leads, if it is ever reopened: real skin for « Auto… », automatic « Référence ▾ » weighting, zone names.
 

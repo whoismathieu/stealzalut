@@ -132,9 +132,19 @@ class Finishing:
     bands: tuple[HueBand, ...] = field(default_factory=default_bands)
     saturation: float = 0.0
     vibrance: float = 0.0
+    #: Halation around lights, 0 to :data:`~stealzalut.core.halation.MAX_AMOUNT`
+    #: (1 = CineStill 800T as measured).  Spatial: drawn on the rendered picture,
+    #: never in the grid (:mod:`stealzalut.core.halation`).
+    halo: float = 0.0
 
     @property
     def is_identity(self) -> bool:
+        """Nothing at all to do: no colour change and no halation."""
+        return self.colour_is_identity and self.halo == 0.0
+
+    @property
+    def colour_is_identity(self) -> bool:
+        """No colour change: the grid is the same with or without these settings."""
         return (
             self.shadows.is_neutral
             and self.midtones.is_neutral
@@ -233,7 +243,7 @@ def _smoothstep(x: F64, edge0: float, edge1: float) -> F64:
 
 def apply_finishing(lab: F64, finishing: Finishing) -> F64:
     """Apply *finishing* to Oklab colours ``(N, 3)``; returns new colours."""
-    if finishing.is_identity:
+    if finishing.colour_is_identity:
         return lab.copy()
     out = lab.copy()
 
@@ -306,6 +316,7 @@ def finishing_to_dict(finishing: Finishing) -> dict[str, object]:
         ],
         "saturation": finishing.saturation,
         "vibrance": finishing.vibrance,
+        "halo": finishing.halo,
     }
 
 

@@ -48,6 +48,7 @@ from stealzalut.core.finishing import (
     normalize_curve,
     with_band,
 )
+from stealzalut.core.halation import MAX_AMOUNT as MAX_HALO
 
 _SLIDER_STEPS = 100
 #: Wheel tints below this amount snap to "no tint".
@@ -383,10 +384,24 @@ class FinishingPanel(QWidget):
             "Vibrance : sature surtout les couleurs ternes, épargne celles déjà vives",
             "finVibrance",
         )
+        self._halo = _slider(
+            0,
+            round(MAX_HALO * _SLIDER_STEPS),
+            0,
+            "Halo orangé autour des lumières, comme sur la CineStill 800T (100 % = halo "
+            "mesuré sur cette pellicule).\nVisible dans l'aperçu et l'image exportée : un "
+            ".cube ou un profil ne peut pas le dessiner.",
+            "finHalo",
+        )
         self._saturation.valueChanged.connect(lambda v: self._on_global("saturation", v))
         self._vibrance.valueChanged.connect(lambda v: self._on_global("vibrance", v))
+        self._halo.valueChanged.connect(lambda v: self._on_global("halo", v))
         for row, (name, slider) in enumerate(
-            (("Saturation", self._saturation), ("Vibrance", self._vibrance))
+            (
+                ("Saturation", self._saturation),
+                ("Vibrance", self._vibrance),
+                ("Halo", self._halo),
+            )
         ):
             label = QLabel(name)
             label.setObjectName("adjustLabel")
@@ -464,6 +479,7 @@ class FinishingPanel(QWidget):
             *self._wheel_lightness.values(),
             self._saturation,
             self._vibrance,
+            self._halo,
             *self._band_sliders.values(),
         ]
         for slider in sliders:
@@ -475,6 +491,7 @@ class FinishingPanel(QWidget):
                 self._wheel_lightness[key].setValue(round(value.lightness * _SLIDER_STEPS))
             self._saturation.setValue(round(finishing.saturation * _SLIDER_STEPS))
             self._vibrance.setValue(round(finishing.vibrance * _SLIDER_STEPS))
+            self._halo.setValue(round(finishing.halo * _SLIDER_STEPS))
             self._curve.set_curve(finishing.tone_curve)
             for i, (_, center, _) in enumerate(BANDS):
                 band = self._band(finishing, center)
@@ -518,6 +535,8 @@ class FinishingPanel(QWidget):
         amount = value / _SLIDER_STEPS
         if field == "saturation":
             self._emit(replace(self._finishing, saturation=amount), field)
+        elif field == "halo":
+            self._emit(replace(self._finishing, halo=amount), field)
         else:
             self._emit(replace(self._finishing, vibrance=amount), field)
 

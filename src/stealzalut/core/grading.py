@@ -198,7 +198,8 @@ def build_grid(
     baseline = model.fold_reference()
     reference_l = lab_raw[:, 0] if baseline is model else baseline.apply_lab(lab_in)[:, 0]
     raw_folds = fold_fraction(reference_l, size)
-    if baseline is model and params.is_passthrough and (finishing is None or finishing.is_identity):
+    no_finishing = finishing is None or finishing.colour_is_identity
+    if baseline is model and params.is_passthrough and no_finishing:
         return GridResult(_encode(lab_raw, space), raw_folds, 0.0, auto_smoothed=False)
 
     delta = adjust_displacement(lab_in, lab_raw, params)
@@ -220,7 +221,7 @@ def build_grid(
         lab_out = lab_out + smooth_field(retouch, size, sigma)
         folds = fold_fraction(lab_out[:, 0], size)
 
-    if finishing is not None and not finishing.is_identity:
+    if finishing is not None and not finishing.colour_is_identity:
         lab_out = apply_finishing(lab_out, finishing)
         folds = fold_fraction(lab_out[:, 0], size)
 

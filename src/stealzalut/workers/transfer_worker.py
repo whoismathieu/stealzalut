@@ -23,6 +23,7 @@ from PySide6.QtCore import QThread, Signal
 from stealzalut.core.color_transfer import ColorTransferEngine, TransferModel
 from stealzalut.core.finishing import Finishing
 from stealzalut.core.grading import GradingParams, build_grid
+from stealzalut.core.halation import add_halation
 from stealzalut.core.lut_apply import render_lut, render_lut_lab, source_pixels
 from stealzalut.core.palette import DEFAULT_ZONE_COUNT
 from stealzalut.core.rgb_spaces import SRGB, RGBSpace
@@ -125,6 +126,9 @@ class TransferWorker(QThread):
             result = render_lut(
                 pixels, pixel_space, grid_result.grid, self._lut_size, self._space
             )
+            if self._finishing is not None:
+                # Halation is spatial: drawn on the picture, not in the grid
+                result = add_halation(result, self._finishing.halo)
             if pixel_space is not SRGB or self._space is not SRGB:
                 # The render may hold colours its sRGB rendition cannot: keep
                 # them for whoever measures it (the AI pack)

@@ -1091,6 +1091,46 @@ class TestSourceFidelity:
         finally:
             window.stop_workers()
 
+    def test_export_image_draws_the_halo(
+        self,
+        qapp: QApplication,
+        default_settings: Settings,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Finition > Halo goes into the exported picture, after the LUT."""
+        from PySide6.QtWidgets import QFileDialog
+
+        import stealzalut.gui.main_window as main_window_module
+
+        window = _look_window(
+            qapp,
+            default_settings,
+            TestLookBanner._coloured(tmp_path, "s.png", (60, 60, 160)),
+            TestLookBanner._coloured(tmp_path, "r.png", (30, 120, 60)),
+        )
+        try:
+            target = tmp_path / "graded.png"
+            monkeypatch.setattr(
+                QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), "PNG (*.png)")
+            )
+            amounts: list[float] = []
+
+            def spy(rgb: np.ndarray, amount: float) -> np.ndarray:
+                amounts.append(amount)
+                return np.full_like(rgb, 7)
+
+            monkeypatch.setattr(main_window_module, "add_halation", spy)
+            with patch.object(window, "_run_transfer_preview"):
+                window._finishing_panel._halo.setValue(100)
+            assert window._history.current.finishing.halo == pytest.approx(1.0)
+            window._on_export_image_clicked()
+            assert amounts == [pytest.approx(1.0)]
+            written = cv2.imread(str(target))
+            assert np.all(written == 7)
+        finally:
+            window.stop_workers()
+
     def test_export_image_adds_a_missing_extension(
         self,
         qapp: QApplication,

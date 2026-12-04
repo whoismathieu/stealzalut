@@ -67,6 +67,7 @@ from stealzalut.core.camera_raw_profile import PROFILE_SPACES, camera_raw_settin
 from stealzalut.core.color_transfer import METHOD_LABELS, TransferModel
 from stealzalut.core.correspondence import CorrespondenceTable, Link
 from stealzalut.core.grading import GridResult, build_grid
+from stealzalut.core.halation import add_halation
 from stealzalut.core.look import (
     LOCALITY_RANGE,
     SEPARATION_RANGE,
@@ -1107,6 +1108,7 @@ class MainWindow(QMainWindow):
             )
             pixels, pixel_space = source_pixels(source)
             graded = render_lut(pixels, pixel_space, result.grid, lut_size, self._cube_space())
+            graded = add_halation(graded, self._history.current.finishing.halo)
             options = [cv2.IMWRITE_JPEG_QUALITY, 95] if target.suffix.lower() in _JPEG else []
             ok, data = cv2.imencode(
                 target.suffix.lower(), cv2.cvtColor(graded, cv2.COLOR_RGB2BGR), options

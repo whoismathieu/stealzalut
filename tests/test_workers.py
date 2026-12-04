@@ -23,6 +23,8 @@ from PySide6.QtWidgets import QApplication
 
 from stealzalut.core.camera_raw_profile import TABLE_SIZE, table_grid, unpack_table
 from stealzalut.core.color_transfer import ColorTransferEngine
+from stealzalut.core.finishing import Finishing
+from stealzalut.core.halation import add_halation
 from stealzalut.core.lut_apply import apply_lut
 from stealzalut.core.lut_engine import generate_neutral_grid
 from stealzalut.core.rgb_spaces import DISPLAY_P3
@@ -182,6 +184,31 @@ class TestTransferWorker:
         )
         assert len(results) == 1
         np.testing.assert_array_equal(results[0], apply_lut(source_image, grid, 17))
+
+    def test_halo_changes_preview_only_around_lights(
+        self,
+        qapp: QApplication,
+        source_image: np.ndarray,
+        reference_image: np.ndarray,
+    ) -> None:
+        """Finition > Halo is drawn on the preview, after the LUT."""
+        source, reference = source_image.copy(), reference_image.copy()
+        source[18:26, 18:26] = 255  # a white light, kept white by the reference
+        reference[0:8, 0:8] = 255
+        previews: list[np.ndarray] = []
+        for halo in (0.0, 1.0):
+            results: list[Any] = []
+            worker = TransferWorker(
+                source, reference, lut_size=17, finishing=Finishing(halo=halo)
+            )
+            worker.result_ready.connect(results.append)
+            _run_worker_with_event_loop(worker)
+            assert len(results) == 1
+            previews.append(results[0])
+        plain, glowing = previews
+        assert plain[22, 22].min() > 200
+        assert not np.array_equal(plain, glowing)
+        np.testing.assert_array_equal(glowing, add_halation(plain, 1.0))
 
     def test_preview_is_downscaled(
         self,

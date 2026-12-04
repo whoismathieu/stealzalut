@@ -39,6 +39,7 @@ from stealzalut.core.finishing import (
     with_band,
 )
 from stealzalut.core.grading import GradingParams
+from stealzalut.core.halation import MAX_AMOUNT as MAX_HALO
 from stealzalut.core.look import FOCUS_RANGE, LOCALITY_RANGE
 from stealzalut.core.look import SEPARATION_RANGE as LOOK_SEPARATION_RANGE
 
@@ -462,6 +463,7 @@ def _parse_finishing(raw: Any) -> Finishing | None:
         tone_curve=normalize_curve(tuple(points)),
         saturation=_number(raw.get("saturation", 0.0), "finishing.saturation", -1.0, 1.0),
         vibrance=_number(raw.get("vibrance", 0.0), "finishing.vibrance", -1.0, 1.0),
+        halo=_number(raw.get("halo", 0.0), "finishing.halo", 0.0, MAX_HALO),
     )
     bands_raw = raw.get("bands") or []
     if not isinstance(bands_raw, list):

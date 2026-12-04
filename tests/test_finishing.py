@@ -149,6 +149,23 @@ class TestPipeline:
         assert chroma.max() < 1e-3
 
 
+class TestHalo:
+    def test_halo_is_not_a_colour_change(self) -> None:
+        f = Finishing(halo=1.0)
+        assert not f.is_identity
+        assert f.colour_is_identity
+        assert Finishing().is_identity and Finishing().colour_is_identity
+        assert not Finishing(vibrance=0.2, halo=1.0).colour_is_identity
+
+    def test_grid_ignores_halo(self) -> None:
+        m = fit_transfer(_img((180, 100, 80), 1), _img((70, 120, 200), 2), "oklab")
+        plain = build_grid(m, 17, GradingParams(), Finishing(vibrance=0.3)).grid
+        glowing = build_grid(m, 17, GradingParams(), Finishing(vibrance=0.3, halo=2.0)).grid
+        np.testing.assert_array_equal(plain, glowing)
+        raw = build_grid(m, 17, GradingParams(), Finishing(halo=1.0)).grid
+        np.testing.assert_allclose(raw, m.bake(17), atol=1e-5)
+
+
 class TestRecipeFinishing:
     AUTO = CorrespondenceTable.from_matching({1: {1: 1.0}})
 
@@ -165,6 +182,15 @@ class TestRecipeFinishing:
         assert recipe.finishing == f
         assert apply_recipe(recipe, self.AUTO, (1,)) == self.AUTO
 
+    def test_halo_round_trip(self) -> None:
+        f = Finishing(halo=1.25)
+        text = dump_recipe(recipe_to_dict(self.AUTO, GradingParams(), 1.0, "x", 3, finishing=f))
+        assert parse_recipe(text).finishing == f
+
+    def test_recipe_without_halo_reads_zero(self) -> None:
+        recipe = parse_recipe({"finishing": {"saturation": 0.2}})
+        assert recipe.finishing is not None and recipe.finishing.halo == 0.0
+
     def test_null_and_identity(self) -> None:
         assert parse_recipe({"finishing": None}).finishing is None
         data = recipe_to_dict(self.AUTO, GradingParams(), 1.0, "x", 3, finishing=Finishing())
@@ -174,6 +200,8 @@ class TestRecipeFinishing:
         ("finishing", "message"),
         [
             ({"saturation": 3}, "finishing.saturation"),
+            ({"halo": -0.1}, "finishing.halo"),
+            ({"halo": 2.5}, "finishing.halo"),
             ({"shadows": {"amount": -1}}, "finishing.shadows.amount"),
             ({"tone_curve": [[0, 0]]}, "au moins 2 points"),
             ({"tone_curve": [[0, 0], [1]]}, "point n°2"),
@@ -262,6 +290,9 @@ class TestFinishingWidgets:
         panel._saturation.setValue(-30)
         assert emitted[-1][0] == replace(f, saturation=-0.3)
         assert emitted[-1][1] == "saturation"
+        panel._halo.setValue(120)
+        assert emitted[-1] == (replace(f, saturation=-0.3, halo=1.2), "halo")
+        assert panel._halo.maximum() == 200
         panel._band_sliders[(1, "hue")].setValue(20)
         assert emitted[-1][1] == "band_1_hue"
         panel.reset()

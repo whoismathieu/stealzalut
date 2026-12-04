@@ -77,7 +77,7 @@ Open only the listed section or file.
 
 ## 6. State of the project (2026-12-04)
 
-Done, most recent first (all pushed except item 1):
+Done, most recent first (all pushed):
 
 1. « Halo » slider in Finition (0 to 200 %): the orange-red CineStill 800T halation around lights, drawn on the preview and the exported image, never in the `.cube` or the profile (`core/halation.py`). Amount 100 % fitted on the ring profile measured around white lights on 476 CineStill 800T pictures (RMS 0.0023, `ARCHITECTURE.md` §6). The whole-picture effect on scenes full of lights is not compared with real film.
 2. « Profil… » writes the Lightroom / Camera Raw `.xmp` profile directly (sRGB or Display P3, 32-point table), byte for byte what Camera Raw writes; format read from the user's own profiles (`ARCHITECTURE.md` §5.1). The user tried an exported profile in Lightroom Classic and confirmed it works (by eye, not measured).

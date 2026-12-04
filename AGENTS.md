@@ -76,9 +76,9 @@ Open only the listed section or file.
 
 ## 6. State of the project (2026-12-04)
 
-Done, most recent first (all pushed, except item 1):
+Done, most recent first (all pushed):
 
-1. « Profil… » writes the Lightroom / Camera Raw `.xmp` profile directly (sRGB or Display P3, 32-point table), byte for byte what Camera Raw writes; format read from the user's own profiles (`ARCHITECTURE.md` §5.1). Not yet seen in Lightroom.
+1. « Profil… » writes the Lightroom / Camera Raw `.xmp` profile directly (sRGB or Display P3, 32-point table), byte for byte what Camera Raw writes; format read from the user's own profiles (`ARCHITECTURE.md` §5.1). The user tried an exported profile in Lightroom Classic and confirmed it works (by eye, not measured).
 2. « Auto… » button (Rendu and Zones, `core/auto.py`): proposes, with a reason each and as one undo step, the lowest Fidélité that brings the 95th percentile of moves under 0.18 (skipped on a same-scene reference), a lower luminance strength against clipping the reference does not show, skin protection (unticked) and Ambiance for a single-colour reference (unticked). Threshold measured on the bench (`ARCHITECTURE.md` §4.3, §6).
 3. Zones built on the Rendu: every automatic zone follows the Rendu (`Link.follow`), so automatic zones are the Rendu exactly; each zone's Force doses it from 0 to 150 %, lightness always on the Rendu's tone curve; a zone dragged to a reference zone goes to it instead. Séparation, Fidélité and Référence ▾ act under the zones; a refit for another focus keeps the user's table. Bench: zones same content 0.12 / 0.08 → 0.07 / 0.06 (`ARCHITECTURE.md` §6).
 4. The seven `color-matcher` methods and the `oklab` entry are gone from the method menu, which now offers Rendu, Zones and Ambiance; `color-matcher` is no longer a dependency.

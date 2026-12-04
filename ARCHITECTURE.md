@@ -264,7 +264,7 @@ The window takes the cached model (`model.look` under the zones), prepared with 
   - Tail: `uint32` primaries (0 sRGB, 3 Display P3), `uint32` curve (1, sRGB), `uint32` gamut (0, Écrêtage), then `float64` 0.0 and 2.0 (the 0–200 % amount slider).
 - **Size.** Camera Raw keeps 32 points per axis. It brought a 64-point `.cube` down to 32 by **tetrahedral** interpolation: 82.6 % of values exact, the rest within 2 / 65 535; trilinear interpolation is off by up to 2 525. So the profile is baked at 32 points directly by `build_grid` (`GRID_SIZES`), not resampled from the `.cube`.
 - **Check.** Rebuilt from their own decoded tables, both Adobe files come out **byte for byte identical**, text and attribute order included.
-- **Not known yet.** The codes for Adobe RGB (and its 2.2 curve), ProPhoto and Rec. 2020, so the button is offered for sRGB and Display P3 only. Where « Intensité de mappage de la tonalité » is stored, if anywhere: the two files were made with the same value. Lightroom has not yet been seen rendering a profile written by StealZaLut.
+- **Not known yet.** The codes for Adobe RGB (and its 2.2 curve), ProPhoto and Rec. 2020, so the button is offered for sRGB and Display P3 only. Where « Intensité de mappage de la tonalité » is stored, if anywhere: the two files were made with the same value. The user applied a profile written by StealZaLut in Lightroom Classic and confirmed it works, by eye; no Lightroom export of it has been measured.
 
 The same files showed how presets carry masks (`crs:MaskGroupBasedCorrections`: colour and luminance ranges, AI masks such as Ciel by `MaskSubType` / `MaskSubCategoryID`). Nothing writes masks yet.
 
